@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { askForm, bubble, q, sayEl, sendBtn, show } from './ui.js';
 import { SERIF, a0Dist, altarLight, camera, controls, renderer } from './core.js';
 import { W, anim } from './temple-scene.js';
-import { SPB, WAITING_BEAT, audio, beatPos, bowl, ensureAudio, noise, pickBeat, sing, singLead, startBeat, stopBeat, synth, voice, woodfish } from './audio.js';
+import { SPB, WAITING_BEAT, audio, beatPos, bowl, ensureAudio, noise, pickBeat, sing, singLead, startBeat, stopBeat, stopSutra, synth, voice, woodfish } from './audio.js';
 import { OFF, hideKtv, ktvOpen, ktvTick, ocam, office, placeKtv, soulExit, soulTick } from './office.js';
 import { walkTick, walkTo } from './temple-walk.js';
 import { FISH_KNEEL, SPOTS, buildSpots, hideCaption, markDone, practiceDone, setFishMarker, setSpotHandler, showCaption, showPractice } from './temple-spots.js';
 import { closePractice, getLastLot, openLot, openSit, openSutra } from './temple-practice.js';
+import { closeDonate, goldenLight, openDonate, supportSummary } from './temple-donate.js';
 
 /* ---------- 動畫 ---------- */
 const ease = x => x * x * (3 - 2 * x);
@@ -73,6 +74,7 @@ function setMonk(m) {
   setSpotHandler('sutra', () => { show.mode = 'spot'; openSutra({ onDone: () => markDone('sutra'), onExit: backToRoam }); });
   // 籤詩依情境配對：先看辦公室傳來的 show.scenario，沒有的話用歌詞庫配到的那首歌的情境，都沒有就抽通用籤詩
   setSpotHandler('lot', () => { show.mode = 'spot'; openLot({ scenarioId: show.scenario || show.rap?.scenario, onDone: () => markDone('lot'), onExit: backToRoam }); });
+  setSpotHandler('donate', () => { show.mode = 'spot'; openDonate({ onClose: backToRoam }); });
   setSpotHandler('gate', complete);
 }
 let typing = null;
@@ -258,13 +260,36 @@ function leaveKnock() {
   setTimeout(() => setFishMarker(true), 300);
   show.mode = 'roam';
 }
+// 第一次敲滿：金光 → 所有聲音收掉、只留一聲磬 → 安靜 2 秒 → 字卡 → 打開迴向（劇本 3-4）
+let turned = false;
 function finishKnock() {
   show.mode = 'knockDone';
   markDone('fish');
   knockUI.classList.remove('show');
+  if (!turned) { turned = true; knockTurn(); return; }
   bowl(audio.ctx.currentTime);
   showCaption('木魚敲滿了。起來走走吧。', 2400);
   setTimeout(() => { if (show.mode === 'knockDone') leaveKnock(); }, 2400);
+}
+function knockTurn() {
+  stopBeat(); stopSutra(false);
+  if (synth) synth.cancel();
+  const p = new THREE.Vector3(0, 0.3, 0); monk.fish.localToWorld(p); p.project(camera);
+  goldenLight((p.x * 0.5 + 0.5) * innerWidth, (-p.y * 0.5 + 0.5) * innerHeight);
+  bowl(audio.ctx.currentTime + 0.05);
+  setTimeout(() => {
+    if (show.mode !== 'knockDone') return;
+    showCaption('今天我也需要有人接住。\n現在，我可以把一份支持留給下一個人。', 0);
+    setTimeout(() => {
+      if (show.mode !== 'knockDone') return;
+      hideCaption();
+      knockUI.classList.remove('show');
+      setFishMarker(true);
+      flyRoam();
+      show.mode = 'spot';
+      openDonate({ onClose: backToRoam });
+    }, 4800);
+  }, 2000);
 }
 function drawKnock() {
   knockN.textContent = show.count;
@@ -303,7 +328,7 @@ const doneUI = document.getElementById('complete'), receiptBox = document.getEle
 let receiptCanvas = null;
 // 走到山門按 E：印出功德單
 function complete() {
-  closePractice(); // 保險：離開寺廟前收起修行畫面，心經配樂一起停
+  closePractice(); closeDonate(); // 保險：離開寺廟前收起修行與迴向畫面，心經配樂一起停
   show.mode = 'complete';
   showPractice(false);
   knockUI.classList.remove('show');
@@ -370,6 +395,7 @@ function drawReceipt() {
     text(practiceDone().join('・') || '先來走走，也算數', 24);
     const lot = getLastLot();
     if (lot) { y += 8; text('籤詩', 20, { weight: 700, color: '#6b5546' }); text(lot.lines[0], 24); }
+    y += 8; text('迴向', 20, { weight: 700, color: '#6b5546' }); text(supportSummary(), 24);
     y += 8; dash();
     row('本次功德', `+${show.knocked}`, 32, 900);
     row('累積功德', String(merit), 24, 700);
