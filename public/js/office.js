@@ -702,17 +702,17 @@ function buildCat() {
       lines: ['喵～', '呼嚕呼嚕⋯⋯', '（用頭蹭你的手）', '喵嗚！', '（翻肚子）'] },
     { pos: [-1.3, 1.4], ry: 0.7, base: 1.25, pitch: 0.82,
       opt: { furC: '#6d6d78', creamC: '#8d8d98', earC: '#c6a2a8', fluffy: true, scarf: '#f2c84b',
-        face: { fur: '#6d6d78', muzzle: '#8d8d98', eye: '#e9b63c', plain: true } },
+        face: { fur: '#6d6d78', muzzle: '#8d8d98', plain: true } },
       lines: ['喵嗚～', '（瞇著眼看你）', '呼嚕呼嚕⋯⋯', '（蹭你的褲管）', '（尾巴掃過去）'] },
-    // 黑貓：金黃眼睛、白鬍鬚
+    // 黑貓：白鬍鬚
     { pos: [0.9, 3.2], ry: -2.4, base: 1.1, pitch: 1.12,
       opt: { furC: '#27272c', creamC: '#2f2f36', earC: '#7d5156',
-        face: { fur: '#27272c', muzzle: '#2f2f36', eye: '#e8c33f', ink: '#121215', nose: '#5a4448', whisk: '#f2f2f4', plain: true } },
+        face: { fur: '#27272c', muzzle: '#2f2f36', ink: '#121215', nose: '#5a4448', whisk: '#f2f2f4', plain: true } },
       lines: ['喵！', '（盯著你看）', '（慢慢眨眼）', '呼嚕⋯⋯', '（伸懶腰）'] },
-    // 虎斑：綠眼睛、身上有斑紋
+    // 虎斑：身上有斑紋
     { pos: [-1.5, -2.4], ry: 1.9, base: 1.18, pitch: 0.95,
       opt: { furC: '#8f7b59', creamC: '#e3d4b8', earC: '#efb6ae', tabby: true,
-        face: { fur: '#97825f', muzzle: '#e3d4b8', eye: '#93bd6b', stripe: '#5e4a32', whisk: '#ffffff' } },
+        face: { fur: '#97825f', muzzle: '#e3d4b8', stripe: '#5e4a32', whisk: '#ffffff' } },
       lines: ['喵嗚！', '（歪頭看你）', '（踩踩）', '呼嚕呼嚕⋯⋯', '（用力蹭）'] },
   ];
   // 第一隻有自己的墊子
@@ -930,7 +930,7 @@ function peerGreet(t) {
 /* ---------- 辦公室：鏡頭（坐著看螢幕／走路跟著你／出竅看靈魂） ---------- */
 const _camP = new THREE.Vector3(), _camT = new THREE.Vector3();
 function camWant() {
-  if (OFF.camShot) return OFF.camShot;   // 結局（ending.js）指定的鏡頭：{ pos, tgt }
+  if (OFF.camShot) return { pos: _camP.copy(OFF.camShot.pos), tgt: _camT.copy(OFF.camShot.tgt) };   // 結局（ending.js）指定的鏡頭：{ pos, tgt }
   const P = OFF.portrait, st = OFF.state;
   if (st === 'walk') {
     const m = OFF.me ? OFF.me.root.position : SEAT_STAND;
@@ -969,13 +969,34 @@ function applyOrbit(v) {
     v.tgt.z + r * Math.sin(phi) * Math.cos(theta));
   return v;
 }
+const cameraRoom = new THREE.Box3(), insideTarget = new THREE.Vector3(), cameraOffset = new THREE.Vector3();
 function cameraTick(dt) {
-  const v = applyOrbit(camWant()), k = OFF.camInit ? 1 - Math.exp(-dt * (OFF.camSpeed ?? 3.2)) : 1;
+  const v = camWant();
+  if (!OFF.camShot) applyOrbit(v);
+  const k = OFF.camInit ? 1 - Math.exp(-dt * (OFF.camSpeed ?? 3.2)) : 1;
   OFF.camInit = true;
-  ocam.position.lerp(v.pos, k); OFF.look.lerp(v.tgt, k); ocam.lookAt(OFF.look);
-  // 坐著是第一人稱，視野放寬才看得到螢幕、鍵盤和手
   const fovWant = OFF.camFov ?? (OFF.state === 'seated' ? (OFF.portrait ? 80 : 70) : (OFF.portrait ? 56 : 40));
   if (Math.abs(ocam.fov - fovWant) > 0.05) { ocam.fov += (fovWant - ocam.fov) * k; ocam.updateProjectionMatrix(); }
+
+  // 留出近裁切面四角的空間，橫向寬螢幕轉到牆邊時也不會看穿牆面。
+  const halfHeight = ocam.near * Math.tan(THREE.MathUtils.degToRad(ocam.fov / 2));
+  const margin = Math.hypot(ocam.near, halfHeight, halfHeight * ocam.aspect) + 0.07;
+  cameraRoom.min.set(-OW / 2 + margin, margin, OBACK + margin);
+  cameraRoom.max.set(OW / 2 - margin, OH - margin, OFRONT - margin);
+  if (!cameraRoom.containsPoint(v.pos)) {
+    cameraRoom.clampPoint(v.tgt, insideTarget);
+    cameraOffset.subVectors(v.pos, insideTarget);
+    let fraction = 1;
+    for (const axis of ['x', 'y', 'z']) {
+      const delta = cameraOffset[axis];
+      if (!delta) continue;
+      const wall = delta > 0 ? cameraRoom.max[axis] : cameraRoom.min[axis];
+      fraction = Math.min(fraction, (wall - insideTarget[axis]) / delta);
+    }
+    v.pos.copy(insideTarget).addScaledVector(cameraOffset, fraction);
+  }
+  ocam.position.lerp(v.pos, k).clamp(cameraRoom.min, cameraRoom.max);
+  OFF.look.lerp(v.tgt, k); ocam.lookAt(OFF.look);
   // 鏡頭貼近自己時把頭藏起來，只留伸向鍵盤的手
   if (OFF.me) {
     OFF.me.head.getWorldPosition(_headW);

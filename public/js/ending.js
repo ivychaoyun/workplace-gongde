@@ -39,8 +39,8 @@ const SHOTS = {
   face: shot([0.1, 1.5, -6.35], [0, 1.45, -5.4], 50),      // 特寫：從兩片窗扇中間看主角的臉
   over1: shot([0.55, 1.95, -4.4], [0, 2.1, -6.5]),          // 過肩看窗外
   over2: shot([0.45, 2.0, -4.6], [0, 2.1, -6.5]),           // 慢慢推近窗外
-  outWin: shot([0.3, 2.05, -7.8], [0.8, -14, -40], 60),     // 剛飛出窗外：往下看公園、河和城市
-  outFar: shot([1.2, 4.5, -13], [4, -4, -90], 60),          // 再往外飄一點：天際線、遠山、整片天空
+  windowNear: shot([0.32, 2.02, -4.95], [0, 2.03, -6.5], 55), // 從肩旁靠近窗戶
+  windowView: shot([0.25, 2.06, -5.18], [0, 2.08, -6.5], 50), // 留在室內，透過窗框看風景
   frontWide: shot([0, 4.6, 11.8], [0, 0.8, 1.2]),           // 遠景：從前方看主角走回來
   seatMed: shot([1.5, 1.6, 6.0], [0, 0.9, 4.5]),            // 中景：座位旁
   note: shot([0.3, 1.45, 4.45], [0.12, 1.25, 3.36], 42),       // 特寫：螢幕上的便利貼
@@ -291,7 +291,7 @@ const STEPS = [
   { kind: 'act', label: '打開窗戶', shot: SHOTS.winSide, dur: 2.2, run: openWindow, start: () => { SFX.windowOpen(); SFX.wind(3); } },
   { kind: 'act', label: '深呼吸', shot: SHOTS.face, dur: 3.4, run: breathe, start: () => { SFX.wind(3.4, 0.04); SFX.birds(); } },
   { kind: 'act', label: '看看外面', shot: SHOTS.over1, dur: 8.0, run: lookOut, start: () => { SFX.wind(8, 0.07); SFX.birds(); setTimeout(SFX.birds, 4000); } },
-  { kind: 'wait', dur: 5.0 },   // 在窗外多待一下，看著字句
+  { kind: 'wait', dur: 5.0 },   // 在窗邊多待一下，看著字句
   // 回座位
   { kind: 'walk', to: { x: SEAT_STAND.x, z: SEAT_STAND.z, face: Math.PI }, shots: [[0, SHOTS.frontWide, 60]], near: [1.6, SHOTS.seatMed] },
   { kind: 'act', label: '坐下', shot: SHOTS.seatMed, dur: 1.6, run: () => {}, start: sitWithCup },
@@ -432,12 +432,12 @@ function lookOut(k) {
   me.torso.scale.set(1, 1, 1); me.torso.rotation.set(0, 0, 0);
   me.head.rotation.set(-0.08, 0, 0);
   holdPose();
-  // 越過肩膀推近窗戶 → 穿出窗外 → 在外面慢慢往遠處飄
+  // 從肩旁靠近窗邊，慢慢推近窗景
   if (k > 0.03 && k < 0.22 && OFF.camShot !== SHOTS.over2) setShot(SHOTS.over2, 1.1);
-  if (k >= 0.22 && k < 0.55 && OFF.camShot !== SHOTS.outWin) setShot(SHOTS.outWin, 0.9);
-  if (k >= 0.55 && OFF.camShot !== SHOTS.outFar) {
-    setShot(SHOTS.outFar, 0.28);
-    line('與自己和解，把喧囂留在身後；\n天還很大，事情沒有那麼大。', 8.2);   // 飄出去時浮出字句
+  if (k >= 0.22 && k < 0.55 && OFF.camShot !== SHOTS.windowNear) setShot(SHOTS.windowNear, 0.9);
+  if (k >= 0.55 && OFF.camShot !== SHOTS.windowView) {
+    setShot(SHOTS.windowView, 0.28);
+    line('與自己和解，把喧囂留在身後；\n天還很大，事情沒有那麼大。', 8.2);   // 望向窗外時浮出字句
   }
   END.sky = Math.max(END.sky, ease(k));
 }

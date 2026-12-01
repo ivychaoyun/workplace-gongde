@@ -2,28 +2,22 @@ import * as THREE from 'three';
 import { canvasTex, mat, mesh, sphere } from './core.js';
 
 function catFaceTex(o = {}) {
-  const fur = o.fur || '#e2a263', muzzle = o.muzzle || '#fbf2e4', eye = o.eye, stripe = o.stripe || '#b9814d';
+  const fur = o.fur || '#e2a263', muzzle = o.muzzle || '#fbf2e4', stripe = o.stripe || '#b9814d';
   const ink = o.ink || '#2b2119', whisk = o.whisk || ink, nose = o.nose || '#e08a86';
   return canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = fur; g.fillRect(0, 0, w, h);
     const cx = 128, cy = 126;
     g.fillStyle = muzzle; g.beginPath(); g.ellipse(cx, cy + 26, 52, 40, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = ink;
-    if (o.shut) {
-      g.strokeStyle = ink; g.lineWidth = 5; g.lineCap = 'round';
-      for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * 31, cy - 14, 13, Math.PI * 0.15, Math.PI * 0.85); g.stroke(); }
-    }
-    for (const s of [-1, 1]) {
-      if (o.shut) break;
-      if (eye) {
-        g.fillStyle = eye; g.beginPath(); g.ellipse(cx + s * 31, cy - 8, 15, 15, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = ink; g.beginPath(); g.ellipse(cx + s * 31, cy - 8, 5.5, 13, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + s * 31 + 5, cy - 14, 3.4, 0, Math.PI * 2); g.fill();
-        g.fillStyle = ink;
-        continue;
+    for (const side of [-1, 1]) {
+      const x = cx + side * 30;
+      g.beginPath();
+      if (o.shut) {
+        g.strokeStyle = ink; g.lineWidth = 4; g.lineCap = 'round';
+        g.arc(x, cy - 12, 10, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
+      } else {
+        g.fillStyle = '#000000';
+        g.arc(x, cy - 7, 9, 0, Math.PI * 2); g.fill();
       }
-      g.beginPath(); g.ellipse(cx + s * 30, cy - 6, 9, 12, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + s * 30 + 3, cy - 10, 3.2, 0, Math.PI * 2); g.fill(); g.fillStyle = ink;
     }
     g.fillStyle = nose; g.beginPath(); g.moveTo(cx - 7, cy + 16); g.lineTo(cx + 7, cy + 16); g.lineTo(cx, cy + 25); g.closePath(); g.fill();
     g.strokeStyle = ink; g.lineWidth = 2.5; g.lineCap = 'round';
@@ -198,7 +192,7 @@ export function makeCat(options) {
   }
   c.legs = [makeLeg(c, -1, false, 0), makeLeg(c, -1, true, 0.75),
     makeLeg(c, 1, false, 0.5), makeLeg(c, 1, true, 0.25)];
-  const tailRadius = opt.fluffy ? 0.047 : 0.032;
+  const tailRadius = (opt.fluffy ? 0.047 : 0.032) * 0.65;
   const tailRadii = Array.from({ length: 33 }, (_, i) => {
     const u = i / 32;
     return tailRadius * (1 - 0.50 * u) * Math.sqrt(Math.max(0.0001, 1 - smooth(u, 0.93, 1)));
