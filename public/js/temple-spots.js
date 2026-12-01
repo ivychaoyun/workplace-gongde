@@ -22,14 +22,16 @@ const SPOTS = [
   { id: 'sutra', label: '心經', pos: [-1.8, 1.85], r: 1.05, obj: [-1.8, 1.0], tagY: 1.55 },
   { id: 'fish', label: '木魚', pos: [1.42, 3.4], r: 1.1, obj: [FISH_KNEEL[0] - 0.14, FISH_KNEEL[1] + 0.71], tagY: 1.0 },
   { id: 'lot', label: '抽籤', pos: [1.6, 1.85], r: 1.05, obj: [1.6, 1.0], tagY: 1.7 },
+  // 迴向處：修行區正後方，誰都可以隨時來看（不算在今日修行裡）
+  { id: 'donate', label: '迴向處', pos: [-0.5, 1.3], r: 0.95, obj: [-0.5, 0.45], tagY: 1.95, extra: true },
   { id: 'gate', label: '山門・出口', pos: [-2.6, 0.86], r: 1.0, obj: [-2.9, -0.1], tagY: 2.0, exit: true },
 ];
 const GATE_YAW = 0.3;                                         // 山門在修行區左後方，轉向鏡頭（右上角是今日修行清單，不放這邊）
-const PRACTICE = SPOTS.filter(s => !s.exit);
+const PRACTICE = SPOTS.filter(s => !s.exit && !s.extra);
 const spotById = id => SPOTS.find(s => s.id === id);
 // 走路時要繞開的東西（x, z, 半徑），temple-walk.js 會用
 const gatePost = s => { const [x, z] = spotById('gate').obj; return [x + Math.cos(GATE_YAW) * 0.95 * s, z - Math.sin(GATE_YAW) * 0.95 * s, 0.25]; };
-const SPOT_BLOCKS = [[-1.8, 1.0, 0.5], [1.6, 1.0, 0.55], [...spotById('fish').obj, 0.32], gatePost(-1), gatePost(1)];
+const SPOT_BLOCKS = [[-1.8, 1.0, 0.5], [1.6, 1.0, 0.55], [-0.5, 0.45, 0.45], [...spotById('fish').obj, 0.32], gatePost(-1), gatePost(1)];
 
 const done = new Set();
 const handlers = {};
@@ -126,6 +128,24 @@ function buildGate([x, z]) {
   glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.025, 0.7); glow.renderOrder = 1; g.add(glow);
 }
 
+function buildDonateStand([x, z]) {
+  // 迴向處：木牌「迴向」、蓮花燈、一個小木箱（玩家不用出錢，只是讓人認得出來）
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  const wood = mat('#7a3f22', { roughness: 0.6 });
+  for (const s of [-1, 1]) mesh(rbox(0.08, 1.5, 0.08, 0.02), wood, g, s * 0.42, 0.75, 0);
+  mesh(rbox(1.0, 0.08, 0.12, 0.02), wood, g, 0, 1.5, 0);
+  const board = mesh(new THREE.PlaneGeometry(0.74, 0.5), mat('#fff', { map: plaqueTex('迴向'), roughness: 0.55 }), g, 0, 1.18, 0.05);
+  board.castShadow = false;
+  mesh(rbox(0.8, 0.56, 0.06, 0.02), mat('#5e1a14'), g, 0, 1.18, 0.0);
+  mesh(rbox(0.7, 0.4, 0.4, 0.04), mat('#9a2722', { roughness: 0.55 }), g, 0, 0.2, 0.05);
+  mesh(rbox(0.74, 0.05, 0.44, 0.02), GOLD(), g, 0, 0.42, 0.05);
+  // 蓮花燈
+  const lotus = new THREE.Group(); lotus.position.set(0, 0.46, 0.08); g.add(lotus);
+  const petal = mat('#f6a9bf', { roughness: 0.5, emissive: '#f38aa8', emissiveIntensity: 0.35 });
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; const p = mesh(sphere(0.07, 12, 8), petal, lotus, Math.cos(a) * 0.08, 0.05, Math.sin(a) * 0.08); p.scale.set(0.6, 1.2, 0.35); p.rotation.y = -a; p.rotation.z = 0.5; }
+  mesh(sphere(0.045, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffd77a', toneMapped: false }), lotus, 0, 0.1, 0);
+}
+
 function buildPath() {
   // 從出生點到山門的石板路
   const stone = mat('#e6dccb', { roughness: 0.9 });
@@ -151,9 +171,10 @@ function buildSpots() {
   buildSutraRack(spotById('sutra').obj);
   buildLotTable(spotById('lot').obj);
   buildGate(spotById('gate').obj);
+  buildDonateStand(spotById('donate').obj);
   buildPath();
   fishMarker = buildFishMarker(spotById('fish').obj);
-  for (const s of SPOTS) rings.push({ spot: s, ...ring(s.pos[0], s.pos[1], s.r, s.exit ? '#cfeeff' : '#ffd77a') });
+  for (const s of SPOTS) rings.push({ spot: s, ...ring(s.pos[0], s.pos[1], s.r, s.exit ? '#cfeeff' : s.extra ? '#ffb3c8' : '#ffd77a') });
   renderPractice();
 }
 function setFishMarker(v) { if (fishMarker) fishMarker.visible = v; }
@@ -168,7 +189,7 @@ const leaveEl = document.createElement('div'); leaveEl.id = 'leaveTip';
 leaveEl.innerHTML = '<b>自由體驗，隨時可以離開</b><span>走向山門，領取今日功德單</span>';
 sideEl.append(practiceEl, leaveEl);
 const gateArrow = el('div', 'gateArrow');
-const tags = SPOTS.map(s => { const t = el('div', null, 'spot-tag' + (s.exit ? ' exit' : ''), s.exit ? '⛩ 山門・出口' : s.label); return { s, t }; });
+const tags = SPOTS.map(s => { const t = el('div', null, 'spot-tag' + (s.exit ? ' exit' : s.extra ? ' donate' : ''), s.exit ? '⛩ 山門・出口' : s.extra ? '🪷 迴向處' : s.label); return { s, t }; });
 
 promptEl.addEventListener('click', () => { if (near && show.mode === 'roam') openSpot(near); });
 
@@ -229,7 +250,7 @@ function spotsTick(t, pos) {
   }
   if (best !== near) {
     near = best;
-    if (near) promptEl.innerHTML = `<span>${near.exit ? '山門' : near.label}</span><kbd>E</kbd><em>${near.exit ? '按 E 領取功德單' : '按 E 開始'}</em>`;
+    if (near) promptEl.innerHTML = `<span>${near.exit ? '山門' : near.label}</span><kbd>E</kbd><em>${near.exit ? '按 E 領取功德單' : near.extra ? '按 E 查看' : '按 E 開始'}</em>`;
   }
   promptEl.classList.toggle('show', !!near);
 

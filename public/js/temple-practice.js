@@ -1,7 +1,7 @@
 // 第三幕三個修行的畫面：靜坐（呼吸圓）、心經（卷軸逐行亮起）、抽籤（搖籤筒 → 掉籤 → 籤詩）。
 // 每個都用 open*({ onDone, onExit }) 打開：真的做完才呼叫 onDone（打勾），Esc 或「收起」呼叫 onExit。
 // 主要負責：安淇（foraianother8-ann）
-import { audio, bowl, ensureAudio, noise } from './audio.js';
+import { audio, bowl, ensureAudio, noise, startSutra, stopSutra, sutraNext } from './audio.js';
 
 /* ---------- 籤詩 ----------
    依情境挑（劇本 3-5 的範例）。寺廟裡目前拿不到情境 id，pickLot() 先回傳通用籤詩；
@@ -28,7 +28,6 @@ const SUTRA = [
   '故知般若波羅蜜多，是大神咒，是大明咒，', '是無上咒，是無等等咒，', '能除一切苦，真實不虛。',
   '故說般若波羅蜜多咒，即說咒曰：', '揭諦揭諦，波羅揭諦，', '波羅僧揭諦，菩提薩婆訶。',
 ];
-const LINE_MS = 1700; // 每一行亮起的間隔
 
 /* ---------- 共用的外框 ---------- */
 const box = document.createElement('div');
@@ -127,36 +126,45 @@ function openSutra({ onDone, onExit }) {
   const lines = SUTRA.map(t => make('p', 'sutra-line', t));
   scroll.append(...lines);
   const end = make('p', 'sutra-end', '心無罣礙。至少這一分鐘。');
+  const tip = make('p', 'sutra-tip', '配樂前奏⋯⋯');
   const next = make('button', 'next-btn', isTouch ? '下一句' : '下一句（空白鍵）'); next.type = 'button';
-  body.append(scroll, end, next);
-  // 唸誦音訊之後和姵宣串接（audio.js）：可以在 light() 裡依行數播放
-  let i = -1, timer = 0, finished = false;
-  function light() {
-    i++;
+  body.append(scroll, tip, end, next);
+  // 配樂與唸誦：姵宣的 startSutra（audio.js）。每句兩小節，亮到第 i 句時呼叫 onLine(i)；
+  // 最後一句後再兩小節尾奏，呼叫 onEnd 並自己收尾。session 用來忽略舊的回呼，避免重開時互相干擾。
+  const session = {};
+  let finished = false;
+  const alive = () => current && current.session === session;
+  function show(i) {
     lines.forEach((l, k) => { l.classList.toggle('lit', k < i); l.classList.toggle('now', k === i); });
     const cur = lines[i];
     if (cur) scroll.scrollTo({ top: cur.offsetTop - scroll.clientHeight / 2 + cur.offsetHeight / 2, behavior: 'smooth' });
-    if (i >= lines.length - 1) {
-      clearInterval(timer);
-      setTimeout(() => {
-        lines.forEach(l => { l.classList.add('lit'); l.classList.remove('now'); });
-        finished = true; end.classList.add('show'); next.hidden = true; x.textContent = '收起';
-        onDone();
-      }, LINE_MS);
-    }
+    tip.textContent = `${i + 1} / ${lines.length}`;
   }
-  const restart = () => { clearInterval(timer); timer = setInterval(light, LINE_MS); };
-  const advance = () => { if (!finished && i < lines.length - 1) { light(); restart(); } };
+  function finish() {
+    if (!alive() || finished) return;
+    finished = true;
+    lines.forEach(l => { l.classList.add('lit'); l.classList.remove('now'); });
+    tip.textContent = '';
+    end.classList.add('show'); next.hidden = true; x.textContent = '收起';
+    onDone(); // 完整讀到最後（含尾奏）才算完成
+  }
+  const style = startSutra(SUTRA, {
+    onLine: i => { if (alive()) show(i); },
+    onEnd: finish,
+  });
+  if (style && style.name) tip.textContent = `配樂前奏⋯⋯（${style.name}）`;
+  // 「下一句」：經文和音樂一起前進，下一句在下一個小節開頭進來
+  const advance = () => { if (!finished) sutraNext(); };
   next.addEventListener('click', advance);
   const kd = e => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); advance(); } };
   addEventListener('keydown', kd);
-  setTimeout(() => { if (current && current.kind === 'sutra') { light(); restart(); } }, 500);
   function close() {
-    clearInterval(timer); removeEventListener('keydown', kd);
+    removeEventListener('keydown', kd);
+    if (!finished) stopSutra(false); // 中途收起：配樂淡出；讀完時配樂已經自己收尾
     current = null; closeBox(); onExit();
   }
   x.addEventListener('click', close);
-  current = { kind: 'sutra', close };
+  current = { kind: 'sutra', close, session };
 }
 
 /* ---------- 抽籤：按住搖籤筒，放開掉出一支籤 ---------- */
@@ -213,5 +221,7 @@ function openLot({ scenarioId, onDone, onExit }) {
 }
 function getLastLot() { return lastLot; }
 function practiceOpen() { return !!current; }
+// 離開第三幕時呼叫：還開著的修行畫面直接收起（心經配樂一起停）
+function closePractice() { if (current) current.close(); stopSutra(false); }
 
-export { getLastLot, openLot, openSit, openSutra, pickLot, practiceOpen };
+export { closePractice, getLastLot, openLot, openSit, openSutra, pickLot, practiceOpen };
