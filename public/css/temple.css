@@ -94,6 +94,7 @@
 .sutra-line { margin: 0 0 10px; font-size: 17px; line-height: 1.7; color: rgba(74,42,30,.28); transition: color .6s; }
 .sutra-line.lit { color: #4a2a1e; }
 .sutra-line.now { color: #a8302a; font-weight: 900; }
+.sutra-tip { margin: 0; text-align: center; font-size: 13px; color: #8a6a50; min-height: 1.3em; }
 .sutra-end { margin: 0; text-align: center; font-family: "Noto Serif TC", serif; font-weight: 900; font-size: 17px; color: var(--red); opacity: 0; transition: opacity .8s; }
 .sutra-end.show { opacity: 1; }
 #practiceBox.sutra .next-btn { align-self: center; padding: 11px 22px; font-size: 15px; }

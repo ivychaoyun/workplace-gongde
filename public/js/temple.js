@@ -10,7 +10,7 @@ import { SPB, WAITING_BEAT, audio, beatPos, bowl, ensureAudio, noise, pickBeat, 
 import { OFF, hideKtv, ktvOpen, ktvTick, ocam, office, placeKtv, soulExit, soulTick } from './office.js';
 import { walkTick, walkTo } from './temple-walk.js';
 import { FISH_KNEEL, SPOTS, buildSpots, hideCaption, markDone, practiceDone, setFishMarker, setSpotHandler, showCaption, showPractice } from './temple-spots.js';
-import { getLastLot, openLot, openSit, openSutra } from './temple-practice.js';
+import { closePractice, getLastLot, openLot, openSit, openSutra } from './temple-practice.js';
 
 /* ---------- 動畫 ---------- */
 const ease = x => x * x * (3 - 2 * x);
@@ -303,6 +303,7 @@ const doneUI = document.getElementById('complete'), receiptBox = document.getEle
 let receiptCanvas = null;
 // 走到山門按 E：印出功德單
 function complete() {
+  closePractice(); // 保險：離開寺廟前收起修行畫面，心經配樂一起停
   show.mode = 'complete';
   showPractice(false);
   knockUI.classList.remove('show');
