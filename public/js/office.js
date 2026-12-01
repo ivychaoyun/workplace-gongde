@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { askForm, bubble, q, sendBtn, show } from './ui.js';
 import { camera, canvasTex, controls, cyl, lathe, limb, mat, mesh, rbox, renderer, rnd, scene, sphere, sun, t0 } from './core.js';
-import { makeCat, poseCat, catMat } from './office-cats.js';
+import { makeCat, poseCat, catMat, catWalkSpeed } from './office-cats.js';
 import { H } from './temple-scene.js';
 import { chibi } from './characters.js';
 import { easeOut, kneelDown, monk, typing } from './temple.js';
@@ -759,8 +759,16 @@ function catWander(p, t, dt) {
   const turn = THREE.MathUtils.clamp(diff, -2.7 * dt, 2.7 * dt);
   const upright = 1 - Math.max(p.c.rest, p.c.sit);
   const yaw = p.c.root.rotation.y += turn * upright;
-  const step = Math.min(0.6 * dt, L) * Math.max(0, Math.cos(diff)) * upright;
-  pos.x += Math.sin(yaw) * step; pos.z += Math.cos(yaw) * step;
+  const step = Math.min(catWalkSpeed * dt, L) * Math.max(0, Math.cos(diff)) * upright;
+  const nextX = pos.x + Math.sin(yaw) * step, nextZ = pos.z + Math.cos(yaw) * step;
+  // Leave room for the other cats, including their tails when curled up.
+  const blocked = OFF.cats.some(other => {
+    if (other === p) return false;
+    const at = other.c.root.position, gap = Math.hypot(nextX - at.x, nextZ - at.z);
+    return gap < 0.38 * (p.base + other.base) && gap < Math.hypot(pos.x - at.x, pos.z - at.z);
+  });
+  if (blocked) { p.goal = null; p.wait = 0.6 + Math.random(); return false; }
+  pos.x = nextX; pos.z = nextZ;
   return true;
 }
 

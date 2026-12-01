@@ -39,10 +39,14 @@ function catFaceTex(o = {}) {
   });
 }
 
+export const catWalkSpeed = 0.46;
 export const catMat = { x: 1.5, z: -3.3, radius: 0.36, height: 0.014 };
 const mix = THREE.MathUtils.lerp;
 const smooth = THREE.MathUtils.smoothstep;
 const tau = Math.PI * 2;
+const bodyLength = 0.85;
+const legLength = 0.5;
+const originalStandingHeight = 0.269;
 
 function floorAt(x, z) {
   return catMat.height * (1 - smooth(Math.hypot(x - catMat.x, z - catMat.z), catMat.radius, catMat.radius + 0.01));
@@ -79,6 +83,15 @@ function makeCoat(c, opt) {
     normal.setXYZ(i, v.x * Math.cos(turn) + v.z * Math.sin(turn), v.y, v.z * Math.cos(turn) - v.x * Math.sin(turn));
   }
   geo.morphAttributes.position = [curled]; geo.morphAttributes.normal = [normal];
+  geo.scale(1, 1, bodyLength);
+  // BufferGeometry.scale transforms the base mesh only. Match the sleeping shape.
+  for (let i = 0; i < curled.count; i++) {
+    curled.setZ(i, curled.getZ(i) * bodyLength);
+    v.fromBufferAttribute(normal, i); v.z /= bodyLength; v.normalize();
+    normal.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeBoundingBox();
+  c.bellyDepth = -geo.boundingBox.min.y;
   return mesh(geo, mat('#ffffff', { vertexColors: true, roughness: 0.94 }), c.root);
 }
 
@@ -199,8 +212,12 @@ const footTarget = new THREE.Vector3(), localFoot = new THREE.Vector3(), joint =
 function poseLeg(c, leg, walking, dt, stride, speed) {
   const { side, front, paw, limb } = leg;
   const root = c.root, scale = root.scale.x;
-  const z = front ? 0.16 : -0.164;
-  joint.set(side * (front ? 0.061 : 0.065) * c.bulk, 0.040, z).applyEuler(c.coat.rotation).add(c.coat.position);
+  const z = (front ? 0.16 : -0.164) * bodyLength;
+  const standing = Math.max(0, 1 - c.rest - c.sit - c.stretch);
+  // The leg also begins lower inside the coat, so its full standing height
+  // and its visible length below the belly are both half their original size.
+  const legTop = 0.040 - standing * (1 - legLength) * (0.040 + c.bellyDepth);
+  joint.set(side * (front ? 0.061 : 0.065) * c.bulk, legTop, z).applyEuler(c.coat.rotation).add(c.coat.position);
   joint.x += c.sleep * (front ? 0.036 : 0);
   const homeX = side * (front ? 0.073 : 0.090) * c.bulk + c.sleep * (front ? 0.057 : 0);
   const homeZ = front ? 0.17 + 0.077 * c.rest - 0.039 * c.sleep + 0.112 * c.stretch - 0.006 * c.sit : -0.17 + 0.098 * c.sit + 0.045 * c.rest;
@@ -210,7 +227,7 @@ function poseLeg(c, leg, walking, dt, stride, speed) {
   // Plant in office coordinates. A turn moves the shoulder around the paw,
   // while the planted paw stays exactly where it touched the carpet.
   const lead = walking ? stride * 0.5 * speed : 0;
-  footTarget.set(homeX, 0, homeZ + lead);
+  footTarget.set(homeX, 0, homeZ * bodyLength + lead);
   root.localToWorld(footTarget);
   if (!c.initialized) leg.planted.copy(footTarget);
   if (swing) {
@@ -220,7 +237,7 @@ function poseLeg(c, leg, walking, dt, stride, speed) {
     leg.planted.lerp(footTarget, 1 - Math.exp(-dt * 12));
   }
   leg.swinging = swing;
-  leg.lift = walking ? Math.sin(Math.PI * progress) ** 2 * 0.052 : Math.max(0, leg.lift - dt * 0.30);
+  leg.lift = walking ? Math.sin(Math.PI * progress) ** 2 * 0.052 * legLength : Math.max(0, leg.lift - dt * 0.30);
   leg.planted.y = floorAt(leg.planted.x, leg.planted.z) + scale * (paw.scale.y + leg.lift);
   root.worldToLocal(localFoot.copy(leg.planted));
   paw.position.copy(localFoot);
@@ -230,9 +247,9 @@ function poseLeg(c, leg, walking, dt, stride, speed) {
   const pts = limb.points;
   pts[0].copy(joint);
   pts[1].set(mix(joint.x, localFoot.x, 0.27) + side * (front ? 0.009 : 0.024), mix(joint.y, ankleY, 0.32),
-    mix(joint.z, ankleZ, 0.31) + bend);
+    mix(joint.z, ankleZ, 0.31) + bend * 0.74);
   pts[2].set(mix(joint.x, localFoot.x, 0.57), mix(joint.y, ankleY, 0.62),
-    mix(joint.z, ankleZ, 0.57) + (front ? bend * 0.70 : -0.039 - fold * 0.021));
+    mix(joint.z, ankleZ, 0.57) + 0.74 * (front ? bend * 0.70 : -0.039 - fold * 0.021));
   pts[3].set(localFoot.x, mix(joint.y, ankleY, 0.85), ankleZ - (front ? 0.007 : 0.025));
   pts[4].set(localFoot.x, ankleY, ankleZ);
   limb.update();
@@ -240,7 +257,7 @@ function poseLeg(c, leg, walking, dt, stride, speed) {
 
 function poseTail(c, t) {
   const pts = c.tail.points;
-  pts[0].set(0, 0.038, -0.235).applyEuler(c.coat.rotation).add(c.coat.position);
+  pts[0].set(0, 0.038, -0.235 * bodyLength).applyEuler(c.coat.rotation).add(c.coat.position);
   const curl = Math.min(1, c.rest + c.sit * 0.90);
   const sway = Math.sin(t * mix(1.75, 0.68, c.sleep)) * mix(0.048, 0.008, curl);
   const y = pts[0].y;
@@ -248,6 +265,7 @@ function poseTail(c, t) {
   pts[2].set(mix(0.028, 0.185, curl) + sway * 0.35, mix(y + 0.14, 0.039, curl), mix(-0.386, -0.221, curl));
   pts[3].set(mix(0.066, 0.211, curl) + sway * 0.72, mix(y + 0.245, 0.033, curl), mix(-0.371, -0.027, curl));
   pts[4].set(mix(0.09, 0.157, curl) + sway, mix(y + 0.25, 0.033, curl), mix(-0.31, 0.16, curl));
+  for (let i = 1; i < pts.length; i++) pts[i].z *= bodyLength;
   c.tail.update();
 }
 
@@ -265,19 +283,23 @@ export function poseCat(p, t, dt, walking) {
   root.updateMatrixWorld(true);
   const distance = c.initialized ? Math.hypot(root.position.x - c.lastPos.x, root.position.z - c.lastPos.z) / p.base : 0;
   const turned = c.initialized ? Math.abs(root.rotation.y - c.lastYaw) : 0;
-  const stride = 0.32;
+  const stride = 0.22;
   if (walking) c.phase = (c.phase + (distance + turned * 0.145) / stride) % 1;
-  const speed = Math.min(1, distance / Math.max(0.0001, 0.6 * dt / p.base));
+  const speed = Math.min(1, distance / Math.max(0.0001, catWalkSpeed * dt / p.base));
   c.lastPos.copy(root.position); c.lastYaw = root.rotation.y;
   const breath = Math.sin(t * mix(2.2, 1.1, c.sleep) + p.ph);
-  c.coat.position.set(0, 0.269 - 0.078 * c.sit - 0.124 * c.rest - 0.036 * c.stretch, -0.014 * c.sit);
+  const standingHeight = c.bellyDepth + (originalStandingHeight - c.bellyDepth) * legLength;
+  const sittingHeight = 0.171, restingHeight = c.bellyDepth + 0.002, stretchHeight = standingHeight - 0.018;
+  const height = standingHeight + (sittingHeight - standingHeight) * c.sit
+    + (restingHeight - standingHeight) * c.rest + (stretchHeight - standingHeight) * c.stretch;
+  c.coat.position.set(0, height, -0.014 * c.sit);
   c.coat.rotation.x = -0.70 * c.sit + 0.31 * c.stretch;
   c.coat.scale.set(1 + breath * 0.008, 1 + breath * 0.012, 1);
   c.coat.morphTargetInfluences[0] = c.sleep;
-  c.head.position.set(0, 0.105, 0.218).applyEuler(c.coat.rotation).add(c.coat.position);
+  c.head.position.set(0, 0.105, 0.218 * bodyLength).applyEuler(c.coat.rotation).add(c.coat.position);
   c.head.position.x += 0.102 * c.sleep;
   c.head.position.y -= 0.088 * c.rest + 0.038 * c.groom;
-  c.head.position.z += 0.029 * c.rest - 0.051 * c.sleep + 0.05 * c.stretch;
+  c.head.position.z += (0.029 * c.rest - 0.051 * c.sleep + 0.05 * c.stretch) * bodyLength;
   c.head.rotation.set(0.10 * c.rest + 0.38 * c.groom + Math.sin(t * 8) * 0.10 * c.groom - 0.15 * pet,
     c.look * (1 - c.sleep) * (1 - c.groom) + 1.77 * c.sleep + 0.52 * c.groom,
     -0.38 * c.sleep + 0.09 * pet + 0.07 * Number(!!p.hover) * (1 - c.sleep));
