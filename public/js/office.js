@@ -529,11 +529,15 @@ function officeTick(t) {
       // 換動作：坐著、趴著、舔毛、伸懶腰、睡覺
       const petting = p.petT != null && t - p.petT < 2.2;
       if (mv) { p.act = 'walk'; p.actUntil = t + 0.5; }
-      else if (petting) { p.act = 'sit'; p.actUntil = t + 1.5; }
+      else if (p === OFF.petCat || petting) { p.act = 'sit'; p.actUntil = t + 1.5; }
       else if (t > (p.actUntil || 0)) {
         const pool = ['sit', 'sit', 'lie', 'groom', 'stretch', 'sleep', 'lie'];
         p.act = pool[Math.floor(Math.random() * pool.length)];
         p.actUntil = t + (p.act === 'sleep' ? 9 + Math.random() * 8 : 3.5 + Math.random() * 4);
+      }
+      if (p === OFF.petCat) {
+        const turn = Math.atan2(OFF.petDir.x, OFF.petDir.z) - 0.30 - c.root.rotation.y;
+        c.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 4));
       }
       poseCat(p, t, dt, mv);
     } else if (p.kind === 'drink') {
@@ -767,7 +771,7 @@ function catWander(p, t, dt) {
     const at = other.c.root.position, gap = Math.hypot(nextX - at.x, nextZ - at.z);
     return gap < 0.38 * (p.base + other.base) && gap < Math.hypot(pos.x - at.x, pos.z - at.z);
   });
-  if (blocked) { p.goal = null; p.wait = 0.6 + Math.random(); return false; }
+  if (blocked || (walkable(pos.x, pos.z) && !walkable(nextX, nextZ))) { p.goal = null; p.wait = 0.6 + Math.random(); return false; }
   pos.x = nextX; pos.z = nextZ;
   return true;
 }
@@ -799,14 +803,27 @@ function standUp(force = false) {
 }
 OFF.orbit = { yaw: 0, pitch: 0, dist: 1 };
 function resetOrbit() { OFF.orbit.yaw = 0; OFF.orbit.pitch = 0; OFF.orbit.dist = 1; }
-const _pd = new THREE.Vector3();
+const petDistance = 1.45;
 function petMode(entry) {
   if (OFF.state !== 'walk') return;
   const c = entry.c.root.position, me = OFF.me.root.position;
-  let dx = me.x - c.x, dz = me.z - c.z;
-  const L = Math.hypot(dx, dz) || 1;
-  OFF.petDir = { x: dx / L, z: dz / L };
-  // 人蹲到貓旁邊
+  // 從貓的前側找一條看得到臉的走道，避開隔板，也避開擋在鏡頭前的其他貓。
+  const front = entry.c.root.rotation.y + 0.30;
+  let bestScore = -Infinity;
+  for (const offset of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) {
+    const angle = front + offset * Math.PI / 6, x = Math.sin(angle), z = Math.cos(angle);
+    if (!walkable(c.x + x * 0.62, c.z + z * 0.62)) continue;
+    let clear = 0;
+    for (let i = 1; i <= 10; i++) {
+      const dist = i * petDistance / 10, px = c.x + x * dist, pz = c.z + z * dist;
+      if (dist > 0.30 && !walkable(px, pz)) break;
+      if (OFF.cats.some(other => other !== entry && Math.hypot(other.c.root.position.x - px, other.c.root.position.z - pz) < 0.42)) break;
+      clear = dist;
+    }
+    const score = clear - Math.abs(offset) * 0.008;
+    if (score > bestScore) { bestScore = score; OFF.petDir = { x, z }; }
+  }
+  if (bestScore === -Infinity) return;
   me.x = c.x + OFF.petDir.x * 0.62; me.z = c.z + OFF.petDir.z * 0.62;
   OFF.me.root.rotation.y = Math.atan2(c.x - me.x, c.z - me.z);
   OFF.state = 'pet'; OFF.petCat = entry; OFF.path = []; OFF.keys.clear();
@@ -940,8 +957,8 @@ function camWant() {
   } else if (st === 'pet' && OFF.petCat) {
     // 蹲在貓面前：鏡頭壓到貓的高度，像你蹲著跟牠對看
     const c = OFF.petCat.c.root.position, d = OFF.petDir;
-    _camP.set(c.x + d.x * 1.55, 0.78, c.z + d.z * 1.55);
-    _camT.set(c.x, 0.33, c.z);
+    _camP.set(c.x + d.x * petDistance, 0.61, c.z + d.z * petDistance);
+    _camT.set(c.x + d.x * 0.05, 0.29, c.z + d.z * 0.05);
   } else if (st === 'soul') {
     // 湊到靈魂面前，頭頂留位置放歌詞
     const H = SOUL_HOVER;
