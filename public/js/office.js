@@ -655,13 +655,14 @@ function findPath(fx, fz, tx, tz) {
 }
 
 /* 出竅時把辦公室壓暗，只留頭頂那道光（k：0 正常，1 全暗） */
-let _dimNow = 0;
+let _dimNow = 0, _dimRestored = true;
 const _bgLit = new THREE.Color('#dfe7dc'), _bgDark = new THREE.Color('#10151c');
 function setOfficeDim(k, dt) {
   const L = OFF.lights; if (!L) return;
   _dimNow += (k - _dimNow) * Math.min(1, (dt || 0.016) * 3.2);
+  // 已經回到正常亮度就不用每格重設；但要先把燈光確實調回來一次（結局回到辦公室時才不會還是暗的、聚光燈還亮著）
+  if (k === 0 && _dimNow < 0.002) { if (_dimRestored) return; _dimNow = 0; _dimRestored = true; } else _dimRestored = false;
   const d = _dimNow;
-  if (d < 0.002 && k === 0) return;
   L.hemi.intensity = L.base.hemi * (1 - 0.92 * d);
   L.sun.intensity = L.base.sun * (1 - 0.95 * d);
   L.winLight.intensity = L.base.win * (1 - 0.95 * d);
