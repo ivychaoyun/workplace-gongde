@@ -776,7 +776,7 @@ function endingTick(t) {
   } else if (END.phase === 'seq') {
     stepTick(t);
     if (END.holding && OFF.state === 'walk' && !OFF.frozen) holdPose();
-    if (P.cup.visible && P.fill.visible) steamAt(P.cup, t, 1);   // 熱氣跟著杯子走
+    if (P.cup.visible && P.fill.visible) steamAt(P.cup, t, OFF.camShot === SHOTS.face ? 0 : 1);   // 熱氣跟著杯子走（臉部特寫時先藏起來，不然會擋在臉前面）
   } else if (END.phase === 'rest') {
     restTick(t);
   }
