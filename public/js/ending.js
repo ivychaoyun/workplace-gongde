@@ -1,5 +1,5 @@
 // 結局：功德單之後按「回到公司」→ 靈魂飄回趴在桌上的身體 → 醒來、顏色恢復
-// → 自動走到茶水間泡咖啡 → 走到窗邊開窗看外面 → 走回座位坐下休息 → 結尾字句、再寄放一次。
+// → 自動走到茶水間泡咖啡 → 走到窗邊開窗，鏡頭飛出窗外 → 在窗外的風景裡浮出字句 → 結尾字句、再寄放一次。
 // 每個地點有 3 個按鈕（也可以按空白鍵）；字句直接浮在畫面上，不放在卡片裡。
 // 對應劇本 docs/劇本.md 的「結局｜回到公司：重新開始」。
 // 主要負責：趙芸（chaoyun）
@@ -8,7 +8,7 @@ import { show } from './ui.js';
 import { canvasTex, cyl, mat, mesh, rbox, renderer, sphere } from './core.js';
 import { ensureAudio, audio, noise, tone } from './audio.js';
 import {
-  OFF, OBACK, ocam, office, officeScene, SEAT_STAND, SOUL_HOVER,
+  OFF, OBACK, ocam, office, officeScene, SOUL_HOVER,
   goTo, holdInHand, sitDown, soulGlow, soulOpacity, soulPose, standUp, woosh,
 } from './office.js';
 
@@ -24,7 +24,6 @@ window.__ending = { END, OFF, ocam };   // 除錯用：在瀏覽器主控台看�
 const COFFEE = { x: -1.0, z: -5.35, face: Math.PI };   // 站在咖啡機前，面向後牆（頭很大，要留距離，杯子舉到嘴邊才不會撞到機器）
 const WIN = { x: 0, z: -5.4, face: Math.PI };         // 站在中間那扇窗前（退半步，窗扇推開才不會碰到）
 const CUP_TRAY = V(-1.0, 0.966, OBACK + 0.02 + 0.5);    // 咖啡機出水口下面（滴水盤上），在機身前面
-const CUP_DESK = V(0.42, 0.81, 3.72);                  // 自己桌上、鍵盤右邊
 
 /* ---------- 鏡頭：shot(鏡頭位置, 看的位置) ---------- */
 const shot = (p, t, fov = 55) => ({ pos: V(...p), tgt: V(...t), fov });   // fov：特寫用窄一點（42），其他用 55
@@ -41,12 +40,7 @@ const SHOTS = {
   over2: shot([0.45, 2.0, -4.6], [0, 2.1, -6.5]),           // 慢慢推近窗外
   outWin: shot([0.3, 2.05, -7.8], [0.8, -14, -40], 60),     // 剛飛出窗外：往下看公園、河和城市
   outFar: shot([1.2, 4.5, -13], [4, -4, -90], 60),          // 再往外飄一點：天際線、遠山、整片天空
-  frontWide: shot([0, 4.6, 11.8], [0, 0.8, 1.2]),           // 遠景：從前方看主角走回來
-  seatMed: shot([1.5, 1.6, 6.0], [0, 0.9, 4.5]),            // 中景：座位旁
-  note: shot([0.3, 1.45, 4.45], [0.12, 1.25, 3.36], 42),       // 特寫：螢幕上的便利貼
-  lookUp: shot([0, 1.84, 4.75], [0, 4.6, 3.4]),             // 第一人稱往上看天花板
-  shoulder: shot([0.75, 2.05, 5.5], [0, 1.0, 3.4]),         // 越過肩膀
-  top: shot([0, 5.5, 12.5], [0, 0.5, 2.8]),                 // 整間辦公室的俯視遠景
+  outEnd: shot([2.4, 6.2, -19], [6, -3, -100], 60),         // 收尾：在窗外慢慢往遠處飄，字句浮在天空上
 };
 function setShot(s, speed = 2.4) {
   OFF.camShot = s; OFF.camSpeed = s ? speed : 3.2;
@@ -250,9 +244,6 @@ const SFX = {
   windowOpen() { const t = now(); noise(t, 0.18, 0.6, 'bandpass', 520, 1.5); tone('sine', 300, 200, t, 0.05, 0.4); },
   wind(dur, peak = 0.05) { const t = now(); for (let i = 0; i < dur / 0.3; i++) noise(t + i * 0.3, peak * (0.7 + Math.random() * 0.6), 0.7, 'lowpass', 500 + Math.random() * 200, 0.7); },
   birds() { const t = now(); for (let i = 0; i < 4; i++) { const s = t + 0.4 + i * 0.7 + Math.random() * 0.3; tone('sine', 3000, 4300, s, 0.04, 0.09); tone('sine', 3400, 4800, s + 0.13, 0.035, 0.08); } },
-  sticky() { const t = now(); noise(t, 0.28, 0.06, 'highpass', 2200); },
-  creak(long) { const t = now(); tone('sawtooth', 190, 120, t, 0.035, long ? 0.8 : 0.3); },
-  tick() { const t = now(); tone('square', 1900, 0, t, 0.025, 0.025); },
 };
 
 /* ---------- 字句：浮在畫面上，淡入淡出 ---------- */
@@ -291,13 +282,7 @@ const STEPS = [
   { kind: 'act', label: '打開窗戶', shot: SHOTS.winSide, dur: 2.2, run: openWindow, start: () => { SFX.windowOpen(); SFX.wind(3); } },
   { kind: 'act', label: '深呼吸', shot: SHOTS.face, dur: 3.4, run: breathe, start: () => { SFX.wind(3.4, 0.04); SFX.birds(); } },
   { kind: 'act', label: '看看外面', shot: SHOTS.over1, dur: 8.0, run: lookOut, start: () => { SFX.wind(8, 0.07); SFX.birds(); setTimeout(SFX.birds, 4000); } },
-  { kind: 'wait', dur: 5.0 },   // 在窗外多待一下，看著字句
-  // 回座位
-  { kind: 'walk', to: { x: SEAT_STAND.x, z: SEAT_STAND.z, face: Math.PI }, shots: [[0, SHOTS.frontWide, 60]], near: [1.6, SHOTS.seatMed] },
-  { kind: 'act', label: '坐下', shot: SHOTS.seatMed, dur: 1.6, run: () => {}, start: sitWithCup },
-  { kind: 'act', label: '貼便利貼', shot: SHOTS.note, dur: 2.0, run: stickNote,
-    end: () => line('用自己的步調，一件一件來。', 5) },
-  { kind: 'act', label: '靠上椅背', shot: null, dur: 3.2, run: leanBack, start: () => SFX.creak(true) },
+  // 看完窗外就進到收尾（startRest），不再走回座位
 ];
 
 function nextStep(t) {
@@ -437,42 +422,10 @@ function lookOut(k) {
   if (k >= 0.22 && k < 0.55 && OFF.camShot !== SHOTS.outWin) setShot(SHOTS.outWin, 0.9);
   if (k >= 0.55 && OFF.camShot !== SHOTS.outFar) {
     setShot(SHOTS.outFar, 0.28);
-    line('與自己和解，把喧囂留在身後；\n天還很大，事情沒有那麼大。', 8.2);   // 飄出去時浮出字句
+    line('與自己和解，把喧囂留在身後；\n天還很大，事情沒有那麼大。', 6.0);   // 飄出去時浮出字句
   }
   END.sky = Math.max(END.sky, ease(k));
 }
-function sitWithCup() {
-  sitDown(); OFF.frozen = true;
-  // 把咖啡放到桌上
-  officeScene.attach(P.cup); P.cup.position.copy(CUP_DESK); P.cup.rotation.set(0, 0, 0);
-  END.holding = false;
-  SFX.creak(false);
-  setShot(null);
-}
-function stickNote(k) {
-  if (k > 0.35 && !END.noted) { END.noted = true; drawStickyNote(); SFX.sticky(); }
-}
-function leanBack(k) {
-  // 第一人稱慢慢往上看到天花板
-  if (k > 0.1 && OFF.camShot !== SHOTS.lookUp) setShot(SHOTS.lookUp, 0.9);
-}
-
-function drawStickyNote() {
-  const s = OFF.screen; if (!s) return;
-  const g = s.g;
-  g.save();
-  g.translate(320, 100); g.rotate(-0.06);
-  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(6, 6, 166, 156);
-  g.fillStyle = '#ffe36e'; g.fillRect(0, 0, 166, 156);
-  g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(0, 0, 166, 20);
-  g.fillStyle = '#4a3b12'; g.font = '700 32px "Noto Sans TC", sans-serif'; g.textBaseline = 'top';
-  g.fillText('先問清楚', 16, 42);
-  g.font = '500 21px "Noto Sans TC", sans-serif';
-  g.fillText('一件一件來', 20, 96);
-  g.restore();
-  s.tex.needsUpdate = true;
-}
-
 const _cup = V(0, 0, 0);
 function steamAt(obj, t, on) {
   obj.getWorldPosition(_cup);
@@ -485,30 +438,28 @@ function steamAt(obj, t, on) {
   }
 }
 
-/* ---------- 休息一下 → 結尾字句 ---------- */
-function startRest(t) {
-  END.phase = 'rest'; END.t0 = t; END.lastTick = 0;
+/* ---------- 收尾：停在窗外的風景裡 → 第三句字句 → 結尾字句 ----------
+   第二句「與自己和解⋯⋯」在 lookOut 飛出窗外時浮出，約在收尾開始後 2.4 秒淡掉 */
+const REST = { line3: 3.4, final: 10.4 };        // 收尾開始後幾秒：第三句、結尾字句
+function startRest(t, skipped = false) {
+  END.phase = 'rest'; END.t0 = t; END.skipped = skipped;
   OFF.frozen = true;
-  setShot(SHOTS.shoulder, 0.7);
+  setShot(SHOTS.outEnd, skipped ? 60 : 0.12);   // 很慢地繼續往遠處飄（按略過時直接切過去）
   $('endWarm').classList.add('on');
   skipBtn.classList.remove('show');
+  SFX.wind(6, 0.05); setTimeout(SFX.birds, 1500);
 }
 function restTick(t) {
-  const since = t - END.t0, me = OFF.me;
-  // 靠在椅背上、雙手放在腦後
-  me.torso.rotation.set(-0.22, 0, 0);
-  me.head.rotation.set(-0.12, 0, 0);
-  for (const a of me.arms) a.rotation.set(-2.7, 0, 0.75 * a.userData.s);
-  steamAt(P.cup, t, 1);
-  if (since > 2.6 && OFF.camShot !== SHOTS.top) setShot(SHOTS.top, 0.45);
-  if (Math.floor(since) > END.lastTick) { END.lastTick = Math.floor(since); SFX.tick(); }
-  if (since > 7.0 && !END.finalShown) { END.finalShown = true; $('endFinal').classList.add('show'); }
+  const since = t - END.t0;
+  standStill();
+  END.sky = 1;
+  if (!END.skipped && since > REST.line3 && !END.said3) { END.said3 = true; line('用自己的步調，一件一件來。', 5); }
+  if (since > (END.skipped ? 1.2 : REST.final) && !END.finalShown) { END.finalShown = true; $('endFinal').classList.add('show'); }
 }
 
 // 結局的鏡頭都在後方走道，走來走去的同事會擋到：先請他們停下來，站到旁邊
 function parkMovers() {
   for (const p of OFF.people) {
-    if (p.kind === 'drink') { p.c.root.visible = false; continue; }   // 咖啡機旁喝水的同事：結局時不在
     if (p.kind !== 'walk') continue;
     const boss = p.path.some(([, z]) => z < -4.8);
     p.c.root.position.set(boss ? 3.05 : 2.2, 0, boss ? -4.55 : 8.25);
@@ -613,21 +564,22 @@ function windTick(t) {
   if (P.winLight) P.winLight.intensity = 12 + END.sky * 6;
 }
 
-// 略過：直接坐回座位、貼好便利貼，進到休息與結尾字句
+// 略過：直接跳到窗外的最後畫面（站在打開的窗前，鏡頭在窗外），出現結尾字句
 skipBtn.addEventListener('click', () => {
   if (!END.phase || END.phase === 'rest' || END.phase === 'descend' || END.phase === 'wake') return;
   actBtn.classList.remove('show'); END.waiting = false;
+  caption.classList.remove('show'); clearTimeout(captionTimer);
   if (!P.built) buildProps();
-  if (OFF.state === 'walk') { OFF.path = []; }
-  if (OFF.state !== 'seated') sitDown();
-  if (P.cup.parent !== officeScene) officeScene.attach(P.cup);
-  P.cup.visible = true; setFill(0.095);
-  P.cup.position.copy(CUP_DESK); P.cup.rotation.set(0, 0, 0); END.holding = false;
-  if (!END.noted) { END.noted = true; drawStickyNote(); }
+  if (OFF.state === 'seated') standUp(true);
+  OFF.path = [];
+  const me = OFF.me; me.root.position.set(WIN.x, 0, WIN.z); me.root.rotation.y = WIN.face;
+  for (const l of me.legs) l.rotation.x = 0;
+  me.torso.scale.set(1, 1, 1); me.torso.rotation.set(0, 0, 0); me.head.rotation.set(-0.08, 0, 0);
+  if (!END.holding) { P.cup.visible = false; for (const st of P.steam) st.s.visible = false; }
+  openWindow(1); me.arms[1].rotation.set(0, 0, -0.12);
   renderer.domElement.style.filter = '';
   END.step = null;
-  skipBtn.classList.remove('show');
-  startRest(show.clock);
+  startRest(show.clock, true);
 });
 
 // 再寄放一次：重新載入，從第一幕的辦公室重新開始（功德數會保留在瀏覽器裡）
