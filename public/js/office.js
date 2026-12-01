@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { askForm, bubble, q, sendBtn, show } from './ui.js';
 import { camera, canvasTex, controls, cyl, lathe, limb, mat, mesh, rbox, renderer, rnd, scene, sphere, sun, t0 } from './core.js';
 import { makeCat, poseCat, catMat, catWalkSpeed } from './office-cats.js';
+import { dpad, showDpad } from './dpad.js';
 import { H } from './temple-scene.js';
 import { chibi } from './characters.js';
 import { easeOut, kneelDown, monk, typing } from './temple.js';
@@ -785,6 +786,7 @@ function setOfficeUI() {
   standTxt.textContent = st === 'seated' ? '起身走走' : st === 'pet' ? '站起來' : '回座位';
   walkHint.textContent = st === 'pet' ? '點貓摸摸牠・點旁邊就站起來'
     : st === 'walk' ? (HOVER ? '點地板或用 WASD 走路・點同事聊天・點貓蹲下來摸・點你的電腦回座位' : '點地板走路・點同事聊天・點貓蹲下來摸・點你的電腦回座位') : '';
+  showDpad(st === 'walk', 'office');   // 起身走走之後才給手機方向鍵
   if (st === 'seated' && show.mode === 'idle') askForm.classList.add('show'); else if (st !== 'soul') askForm.classList.remove('show');
 }
 function standUp(force = false) {
@@ -878,10 +880,10 @@ function playerTick(t, dt, bounce, b) {
   const pos = me.root.position;
   let mx = 0, mz = 0;
   const K = OFF.keys;
-  if (K.has('w') || K.has('arrowup')) mz -= 1;
-  if (K.has('s') || K.has('arrowdown')) mz += 1;
-  if (K.has('a') || K.has('arrowleft')) mx -= 1;
-  if (K.has('d') || K.has('arrowright')) mx += 1;
+  if (K.has('w') || K.has('arrowup') || dpad.up) mz -= 1;
+  if (K.has('s') || K.has('arrowdown') || dpad.down) mz += 1;
+  if (K.has('a') || K.has('arrowleft') || dpad.left) mx -= 1;
+  if (K.has('d') || K.has('arrowright') || dpad.right) mx += 1;
   let moving = false;
   if (mx || mz) {
     OFF.path = []; OFF.goSeat = false;
