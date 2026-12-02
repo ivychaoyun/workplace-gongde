@@ -1,0 +1,25 @@
+/* 手機版方向鍵，由 js/dpad.js 載入。主要負責：欣亞（cynthia） */
+
+#dpad { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 7;
+  width: 150px; height: 150px; transform: translateX(-50%); touch-action: none; user-select: none; -webkit-user-select: none; }
+#dpad[hidden] { display: none; }
+
+#dpad .dk { position: absolute; width: 50px; height: 50px; padding: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; -webkit-tap-highlight-color: transparent; touch-action: none;
+  background: rgba(255, 250, 242, .95); border: 1.5px solid var(--gold); box-shadow: 0 4px 12px rgba(110, 50, 20, .18);
+  transition: transform .08s, background .08s; }
+#dpad .dk svg { width: 17px; height: 17px; fill: none; stroke: #a86a3e; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#dpad .dk.on { background: #fff; transform: scale(.92); }
+
+#dpad .up { top: 0; left: 50px; }
+#dpad .down { bottom: 0; left: 50px; }
+#dpad .left { left: 0; top: 50px; }
+#dpad .right { right: 0; top: 50px; }
+
+/* 輸入框打開時（寺廟問話）整組往上讓位，不壓在上面 */
+body:has(#ask.show) #dpad { bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* 方向鍵在的時候：鍵盤提示不用出現，底部置中的東西往上挪開，不互相壓到 */
+body.dpad-on #walkKeys { display: none; }
+body.dpad-on #spotPrompt { bottom: calc(186px + env(safe-area-inset-bottom)); }
+body.dpad-on #replies { bottom: calc(186px + env(safe-area-inset-bottom)); }

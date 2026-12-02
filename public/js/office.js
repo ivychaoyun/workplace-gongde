@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { askForm, bubble, q, sendBtn, show } from './ui.js';
 import { camera, canvasTex, controls, cyl, lathe, limb, mat, mesh, rbox, renderer, rnd, scene, sphere, sun, t0 } from './core.js';
+import { makeCat, poseCat, catMat, catWalkSpeed } from './office-cats.js';
+import { dpad, showDpad } from './dpad.js';
 import { H } from './temple-scene.js';
 import { chibi } from './characters.js';
 import { easeOut, kneelDown, monk, typing } from './temple.js';
@@ -523,39 +525,17 @@ function officeTick(t) {
       // 換動作：坐著、趴著、舔毛、伸懶腰、睡覺
       const petting = p.petT != null && t - p.petT < 2.2;
       if (mv) { p.act = 'walk'; p.actUntil = t + 0.5; }
-      else if (petting) { p.act = 'sit'; p.actUntil = t + 1.5; }
+      else if (p === OFF.petCat || petting) { p.act = 'sit'; p.actUntil = t + 1.5; }
       else if (t > (p.actUntil || 0)) {
         const pool = ['sit', 'sit', 'lie', 'groom', 'stretch', 'sleep', 'lie'];
         p.act = pool[Math.floor(Math.random() * pool.length)];
         p.actUntil = t + (p.act === 'sleep' ? 9 + Math.random() * 8 : 3.5 + Math.random() * 4);
       }
-      const ease = Math.min(1, dt * 3.5);
-      const want = { flat: (p.act === 'lie' || p.act === 'sleep') ? 1 : 0, groom: p.act === 'groom' ? 1 : 0, str: p.act === 'stretch' ? 1 : 0 };
-      p.wf = (p.wf ?? 0) + (want.flat - (p.wf ?? 0)) * ease;
-      p.wg = (p.wg ?? 0) + (want.groom - (p.wg ?? 0)) * ease;
-      p.ws = (p.ws ?? 0) + (want.str - (p.ws ?? 0)) * ease;
-      const sleeping = p.act === 'sleep' && p.wf > 0.6;
-      if (c.faceMat) {
-        const faceWant = sleeping ? c.faceShut : c.faceOpen;
-        if (c.faceMat.map !== faceWant) { c.faceMat.map = faceWant; c.faceMat.needsUpdate = true; }
+      if (p === OFF.petCat) {
+        const turn = Math.atan2(OFF.petDir.x, OFF.petDir.z) - 0.30 - c.root.rotation.y;
+        c.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 4));
       }
-      const br = Math.sin(t * (sleeping ? 0.9 : 1.7) + p.ph) * (sleeping ? 0.022 : 0.014);
-      p.sc = (p.sc ?? 1) + ((p.hover ? 1.08 : 1) - (p.sc ?? 1)) * Math.min(1, dt * 9);
-      const S = p.base * p.sc;
-      c.root.scale.set(S * (1 + br + p.ws * 0.04), S * (1 + br * -0.6) * (1 - p.wf * 0.4 - p.ws * 0.12), S * (1 + br) * (1 + p.wf * 0.34 + p.ws * 0.3));
-      c.root.position.y = mv ? Math.abs(Math.sin(t * 7.5)) * 0.035 : 0;
-      c.root.rotation.z = mv ? Math.sin(t * 7.5) * 0.05 : 0;
-      c.root.rotation.x = -p.ws * 0.12;
-      p.tail.rotation.z = Math.sin(t * (mv ? 3.2 : sleeping ? 0.7 : 1.4) + p.ph) * (mv ? 0.28 : sleeping ? 0.12 : 0.45);
-      p.tail.rotation.x = mv ? -0.3 : Math.sin(t * 1.05) * 0.18 - p.wf * 0.5;
-      const pet = p.petT != null ? Math.max(0, 1 - (t - p.petT) / 1.3) : 0;
-      const hy = p.c.head.userData.y ?? (p.c.head.userData.y = c.head.position.y);
-      const hz = p.c.head.userData.z ?? (p.c.head.userData.z = c.head.position.z);
-      c.head.rotation.x = Math.sin(t * 0.6 + p.ph) * 0.07 - pet * 0.25 + (mv ? 0.1 : 0)
-        + p.wg * (0.62 + Math.sin(t * 9) * 0.16) + p.wf * 0.18 - p.ws * 0.3;
-      c.head.position.y = hy - p.wf * 0.13 - p.wg * 0.08
-        + (pet ? Math.abs(Math.sin((t - p.petT) * 13)) * 0.025 * pet : 0);
-      c.head.position.z = hz + p.wg * 0.05 + p.ws * 0.06;
+      poseCat(p, t, dt, mv);
     }
     if (!p.me) peerLook(p, dt);
   }
@@ -710,106 +690,6 @@ function buildMemes() {
 }
 
 /* ---------- 辦公室的貓：會呼吸、搖尾巴，走過去或點牠都會理你 ---------- */
-function catFaceTex(o = {}) {
-  const fur = o.fur || '#e2a263', muzzle = o.muzzle || '#fbf2e4', eye = o.eye, stripe = o.stripe || '#b9814d';
-  const ink = o.ink || '#2b2119', whisk = o.whisk || ink, nose = o.nose || '#e08a86';
-  return canvasTex(512, 256, (g, w, h) => {
-    g.fillStyle = fur; g.fillRect(0, 0, w, h);
-    const cx = 128, cy = 126;
-    g.fillStyle = muzzle; g.beginPath(); g.ellipse(cx, cy + 26, 52, 40, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = ink;
-    if (o.shut) {
-      g.strokeStyle = ink; g.lineWidth = 5; g.lineCap = 'round';
-      for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * 31, cy - 14, 13, Math.PI * 0.15, Math.PI * 0.85); g.stroke(); }
-    }
-    for (const s of [-1, 1]) {
-      if (o.shut) break;
-      if (eye) {
-        g.fillStyle = eye; g.beginPath(); g.ellipse(cx + s * 31, cy - 8, 15, 15, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = ink; g.beginPath(); g.ellipse(cx + s * 31, cy - 8, 5.5, 13, 0, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + s * 31 + 5, cy - 14, 3.4, 0, Math.PI * 2); g.fill();
-        g.fillStyle = ink;
-        continue;
-      }
-      g.beginPath(); g.ellipse(cx + s * 30, cy - 6, 9, 12, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + s * 30 + 3, cy - 10, 3.2, 0, Math.PI * 2); g.fill(); g.fillStyle = ink;
-    }
-    g.fillStyle = nose; g.beginPath(); g.moveTo(cx - 7, cy + 16); g.lineTo(cx + 7, cy + 16); g.lineTo(cx, cy + 25); g.closePath(); g.fill();
-    g.strokeStyle = ink; g.lineWidth = 2.5; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx, cy + 25); g.lineTo(cx, cy + 31); g.stroke();
-    for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * 9, cy + 31, 9, Math.PI * 0.1, Math.PI * 0.9); g.stroke(); }
-    g.strokeStyle = whisk; g.lineWidth = 2.4;
-    for (const s of [-1, 1]) for (const dy of [-7, 0, 7]) { g.beginPath(); g.moveTo(cx + s * 26, cy + 22 + dy * 0.4); g.lineTo(cx + s * 76, cy + 16 + dy); g.stroke(); }
-    // 額頭的虎斑
-    if (!o.plain) {
-      g.strokeStyle = stripe; g.lineWidth = 7;
-      for (const dx of [-16, 0, 16]) { g.beginPath(); g.moveTo(cx + dx, cy - 56); g.lineTo(cx + dx * 0.7, cy - 34); g.stroke(); }
-    }
-  });
-}
-function tabbyTex() {
-  return canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#97825f'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(58,44,30,.42)'; g.lineWidth = 5.5; g.lineCap = 'round';
-    for (let i = 0; i < 24; i++) {
-      const y = 5 + i * 11;
-      g.beginPath();
-      for (let x = 0; x <= w; x += 16) {
-        const yy = y + Math.sin(x / w * Math.PI * 5 + i * 0.9) * 3.5;
-        x === 0 ? g.moveTo(x, yy) : g.lineTo(x, yy);
-      }
-      g.stroke();
-    }
-    g.fillStyle = 'rgba(244,234,214,.4)';
-    g.beginPath(); g.ellipse(w * 0.25, h * 0.88, 50, 20, 0, 0, Math.PI * 2); g.fill();
-  });
-}
-function makeCat(o = {}) {
-  const C = { furC: '#e2a263', creamC: '#fbf2e4', earC: '#f0bfae', fluffy: false, scarf: null, ...o };
-  const root = new THREE.Group();
-  const fur = mat(C.furC, { roughness: 0.92 }), cream = mat(C.creamC, { roughness: 0.92 });
-  // 身體：長毛的話整體更圓更蓬
-  const body = C.fluffy
-    ? [[0, 0], [0.22, 0], [0.245, 0.08], [0.23, 0.22], [0.15, 0.33], [0, 0.36]]
-    : [[0, 0], [0.18, 0], [0.2, 0.07], [0.185, 0.2], [0.12, 0.31], [0, 0.34]];
-  mesh(lathe(body), C.bodyTex ? mat('#ffffff', { map: C.bodyTex(), roughness: 0.92 }) : fur, root);
-  mesh(sphere(C.fluffy ? 0.12 : 0.1, 20, 14), cream, root, 0, 0.17, C.fluffy ? 0.15 : 0.13);
-  const fx = C.fluffy ? 0.095 : 0.08, fz = C.fluffy ? 0.18 : 0.16;
-  for (const s of [-1, 1]) {
-    mesh(new THREE.CapsuleGeometry(0.038, 0.09, 4, 10), fur, root, s * fx, 0.07, fz);
-    mesh(sphere(0.048, 14, 10), cream, root, s * fx, 0.028, fz + 0.04);
-  }
-  const head = new THREE.Group(); head.position.set(0, C.fluffy ? 0.46 : 0.43, 0.03); root.add(head);
-  const faceOpen = catFaceTex(C.face || {}), faceShut = catFaceTex({ ...(C.face || {}), shut: true });
-  const faceMat = new THREE.MeshStandardMaterial({ color: '#fff', map: faceOpen, roughness: 0.92 });
-  const hs = mesh(sphere(0.155, 32, 20), faceMat, head);
-  if (C.fluffy) hs.scale.set(1.1, 0.98, 1);   // 扁扁的圓臉
-  for (const s of [-1, 1]) {
-    const ear = mesh(new THREE.ConeGeometry(0.058, 0.11, 3), fur, head, s * (C.fluffy ? 0.1 : 0.09), 0.125, -0.005);
-    ear.rotation.set(0, Math.PI / 6, -s * 0.22);
-    mesh(new THREE.ConeGeometry(0.03, 0.06, 3), mat(C.earC, { roughness: 0.9 }), head, s * (C.fluffy ? 0.098 : 0.088), 0.12, 0.025).rotation.set(0.2, Math.PI / 6, -s * 0.22);
-  }
-  // 脖子上的領巾
-  if (C.scarf) {
-    const sm = mat(C.scarf, { roughness: 0.85 });
-    const ring = mesh(new THREE.TorusGeometry(0.105, 0.025, 10, 24), sm, root, 0, 0.345, 0.04);
-    ring.rotation.x = Math.PI / 2 - 0.25;
-    const knot = new THREE.Group(); knot.position.set(0, 0.335, 0.14); root.add(knot);
-    mesh(sphere(0.033, 12, 10), sm, knot);
-    for (const s of [-1, 1]) {
-      const f = mesh(new THREE.ConeGeometry(0.055, 0.14, 4), sm, knot, s * 0.075, -0.02, 0.01);
-      f.rotation.set(0.3, 0, s * 2.2);
-    }
-  }
-  const tail = new THREE.Group(); tail.position.set(0.03, 0.08, C.fluffy ? -0.2 : -0.17); root.add(tail);
-  const tr = C.fluffy ? 0.055 : 0.036;
-  limb([0, 0, 0], [0.03, 0.09, -0.14], tr, fur, tail);
-  limb([0.03, 0.09, -0.14], [0.04, 0.24, -0.08], tr * 0.86, fur, tail);
-  limb([0.04, 0.24, -0.08], [0.04, 0.33, 0.02], tr * 0.75, C.fluffy ? fur : cream, tail);
-  if (C.fluffy) mesh(sphere(0.085, 16, 12), fur, tail, 0.04, 0.35, 0.03);   // 蓬蓬的尾巴尖
-  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return { root, head, tail, faceMat, faceOpen, faceShut };
-}
 function buildCat() {
   OFF.cats = [];
   const defs = [
@@ -817,27 +697,28 @@ function buildCat() {
       lines: ['喵～', '呼嚕呼嚕⋯⋯', '（用頭蹭你的手）', '喵嗚！', '（翻肚子）'] },
     { pos: [-1.3, 1.4], ry: 0.7, base: 1.25, pitch: 0.82,
       opt: { furC: '#6d6d78', creamC: '#8d8d98', earC: '#c6a2a8', fluffy: true, scarf: '#f2c84b',
-        face: { fur: '#6d6d78', muzzle: '#8d8d98', eye: '#e9b63c', plain: true } },
+        face: { fur: '#6d6d78', muzzle: '#8d8d98', plain: true } },
       lines: ['喵嗚～', '（瞇著眼看你）', '呼嚕呼嚕⋯⋯', '（蹭你的褲管）', '（尾巴掃過去）'] },
-    // 黑貓：金黃眼睛、白鬍鬚
+    // 黑貓：白鬍鬚
     { pos: [0.9, 3.2], ry: -2.4, base: 1.1, pitch: 1.12,
       opt: { furC: '#27272c', creamC: '#2f2f36', earC: '#7d5156',
-        face: { fur: '#27272c', muzzle: '#2f2f36', eye: '#e8c33f', ink: '#121215', nose: '#5a4448', whisk: '#f2f2f4', plain: true } },
+        face: { fur: '#27272c', muzzle: '#2f2f36', ink: '#121215', nose: '#5a4448', whisk: '#f2f2f4', plain: true } },
       lines: ['喵！', '（盯著你看）', '（慢慢眨眼）', '呼嚕⋯⋯', '（伸懶腰）'] },
-    // 虎斑：綠眼睛、身上有斑紋
+    // 虎斑：身上有斑紋
     { pos: [-1.5, -2.4], ry: 1.9, base: 1.18, pitch: 0.95,
-      opt: { furC: '#8f7b59', creamC: '#e3d4b8', earC: '#efb6ae', bodyTex: tabbyTex,
-        face: { fur: '#97825f', muzzle: '#e3d4b8', eye: '#93bd6b', stripe: '#5e4a32', whisk: '#ffffff' } },
+      opt: { furC: '#8f7b59', creamC: '#e3d4b8', earC: '#efb6ae', tabby: true,
+        face: { fur: '#97825f', muzzle: '#e3d4b8', stripe: '#5e4a32', whisk: '#ffffff' } },
       lines: ['喵嗚！', '（歪頭看你）', '（踩踩）', '呼嚕呼嚕⋯⋯', '（用力蹭）'] },
   ];
   // 第一隻有自己的墊子
-  mesh(cyl(0.36, 0.38, 0.06, 24), mat('#cfa8c4', { roughness: 0.95 }), officeScene, 1.5, 0.03, -3.3).receiveShadow = true;
+  mesh(cyl(catMat.radius, catMat.radius + 0.01, catMat.height, 48), mat('#cfa8c4', { roughness: 0.95 }), officeScene, catMat.x, catMat.height / 2, catMat.z).receiveShadow = true;
   defs.forEach((d, i) => {
     const cat = makeCat(d.opt);
     cat.root.position.set(d.pos[0], 0, d.pos[1]);
     cat.root.rotation.y = d.ry;
     officeScene.add(cat.root);
-    const entry = { c: cat, kind: 'cat', ph: i * 1.3, tail: cat.tail, base: d.base, pitch: d.pitch || 1, lines: d.lines };
+    const entry = { c: cat, kind: 'cat', ph: i * 1.3, act: 'sit', base: d.base, pitch: d.pitch || 1, lines: d.lines };
+    poseCat(entry, 0, 0, false);
     OFF.people.push(entry); OFF.cats.push(entry);
   });
   OFF.cat = OFF.cats[0];
@@ -853,6 +734,7 @@ function meow(pitch = 1) {
 const CAT_AREA = { x0: -1.75, x1: 1.75, z0: -5.0, z1: 5.2 };
 function catWander(p, t, dt) {
   if (p.sitStill || (p.petT != null && t - p.petT < 3)) { p.goal = null; return false; }
+  if (p.act === 'sleep' && t < p.actUntil) return false;
   const pos = p.c.root.position;
   if (!p.goal) {
     p.wait = (p.wait ?? 1 + Math.random() * 3) - dt;
@@ -867,11 +749,21 @@ function catWander(p, t, dt) {
   }
   const dx = p.goal.x - pos.x, dz = p.goal.z - pos.z, L = Math.hypot(dx, dz);
   if (L < 0.07) { p.goal = null; p.wait = 2.5 + Math.random() * 5; return false; }
-  const step = Math.min(0.6 * dt, L);
-  pos.x += dx / L * step; pos.z += dz / L * step;
   let diff = Math.atan2(dx, dz) - p.c.root.rotation.y;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-  p.c.root.rotation.y += diff * Math.min(1, dt * 5);
+  const turn = THREE.MathUtils.clamp(diff, -2.7 * dt, 2.7 * dt);
+  const upright = 1 - Math.max(p.c.rest, p.c.sit);
+  const yaw = p.c.root.rotation.y += turn * upright;
+  const step = Math.min(catWalkSpeed * dt, L) * Math.max(0, Math.cos(diff)) * upright;
+  const nextX = pos.x + Math.sin(yaw) * step, nextZ = pos.z + Math.cos(yaw) * step;
+  // Leave room for the other cats, including their tails when curled up.
+  const blocked = OFF.cats.some(other => {
+    if (other === p) return false;
+    const at = other.c.root.position, gap = Math.hypot(nextX - at.x, nextZ - at.z);
+    return gap < 0.38 * (p.base + other.base) && gap < Math.hypot(pos.x - at.x, pos.z - at.z);
+  });
+  if (blocked || (walkable(pos.x, pos.z) && !walkable(nextX, nextZ))) { p.goal = null; p.wait = 0.6 + Math.random(); return false; }
+  pos.x = nextX; pos.z = nextZ;
   return true;
 }
 
@@ -884,6 +776,7 @@ function setOfficeUI() {
   standTxt.textContent = st === 'seated' ? '起身走走' : st === 'pet' ? '站起來' : '回座位';
   walkHint.textContent = st === 'pet' ? '點貓摸摸牠・點旁邊就站起來'
     : st === 'walk' ? (HOVER ? '點地板或用 WASD 走路・點同事聊天・點貓蹲下來摸・點你的電腦回座位' : '點地板走路・點同事聊天・點貓蹲下來摸・點你的電腦回座位') : '';
+  showDpad(st === 'walk', 'office');   // 起身走走之後才給手機方向鍵
   if (st === 'seated' && show.mode === 'idle') askForm.classList.add('show'); else if (st !== 'soul') askForm.classList.remove('show');
 }
 function standUp(force = false) {
@@ -902,14 +795,27 @@ function standUp(force = false) {
 }
 OFF.orbit = { yaw: 0, pitch: 0, dist: 1 };
 function resetOrbit() { OFF.orbit.yaw = 0; OFF.orbit.pitch = 0; OFF.orbit.dist = 1; }
-const _pd = new THREE.Vector3();
+const petDistance = 1.45;
 function petMode(entry) {
   if (OFF.state !== 'walk') return;
   const c = entry.c.root.position, me = OFF.me.root.position;
-  let dx = me.x - c.x, dz = me.z - c.z;
-  const L = Math.hypot(dx, dz) || 1;
-  OFF.petDir = { x: dx / L, z: dz / L };
-  // 人蹲到貓旁邊
+  // 從貓的前側找一條看得到臉的走道，避開隔板，也避開擋在鏡頭前的其他貓。
+  const front = entry.c.root.rotation.y + 0.30;
+  let bestScore = -Infinity;
+  for (const offset of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) {
+    const angle = front + offset * Math.PI / 6, x = Math.sin(angle), z = Math.cos(angle);
+    if (!walkable(c.x + x * 0.62, c.z + z * 0.62)) continue;
+    let clear = 0;
+    for (let i = 1; i <= 10; i++) {
+      const dist = i * petDistance / 10, px = c.x + x * dist, pz = c.z + z * dist;
+      if (dist > 0.30 && !walkable(px, pz)) break;
+      if (OFF.cats.some(other => other !== entry && Math.hypot(other.c.root.position.x - px, other.c.root.position.z - pz) < 0.42)) break;
+      clear = dist;
+    }
+    const score = clear - Math.abs(offset) * 0.008;
+    if (score > bestScore) { bestScore = score; OFF.petDir = { x, z }; }
+  }
+  if (bestScore === -Infinity) return;
   me.x = c.x + OFF.petDir.x * 0.62; me.z = c.z + OFF.petDir.z * 0.62;
   OFF.me.root.rotation.y = Math.atan2(c.x - me.x, c.z - me.z);
   OFF.state = 'pet'; OFF.petCat = entry; OFF.path = []; OFF.keys.clear();
@@ -964,10 +870,10 @@ function playerTick(t, dt, bounce, b) {
   const pos = me.root.position;
   let mx = 0, mz = 0;
   const K = OFF.keys;
-  if (K.has('w') || K.has('arrowup')) mz -= 1;
-  if (K.has('s') || K.has('arrowdown')) mz += 1;
-  if (K.has('a') || K.has('arrowleft')) mx -= 1;
-  if (K.has('d') || K.has('arrowright')) mx += 1;
+  if (K.has('w') || K.has('arrowup') || dpad.up) mz -= 1;
+  if (K.has('s') || K.has('arrowdown') || dpad.down) mz += 1;
+  if (K.has('a') || K.has('arrowleft') || dpad.left) mx -= 1;
+  if (K.has('d') || K.has('arrowright') || dpad.right) mx += 1;
   let moving = false;
   if (mx || mz) {
     OFF.path = []; OFF.goSeat = false;
@@ -1010,6 +916,7 @@ function peerLook(p, dt) {
       want = THREE.MathUtils.clamp(a, -1.2, 1.2) * (1 - Math.max(0, dist - LOOK_R * 0.7) / (LOOK_R * 0.3));
     }
   }
+  if (p.kind === 'cat') { c.look += (want - c.look) * Math.min(1, dt * 7); return; }
   c.head.rotation.y += (want - c.head.rotation.y) * Math.min(1, dt * 7);
 }
 function peerGreet(t) {
@@ -1032,7 +939,7 @@ function peerGreet(t) {
 /* ---------- 辦公室：鏡頭（坐著看螢幕／走路跟著你／出竅看靈魂） ---------- */
 const _camP = new THREE.Vector3(), _camT = new THREE.Vector3();
 function camWant() {
-  if (OFF.camShot) return OFF.camShot;   // 結局（ending.js）指定的鏡頭：{ pos, tgt }
+  if (OFF.camShot) return { pos: _camP.copy(OFF.camShot.pos), tgt: _camT.copy(OFF.camShot.tgt) };   // 結局（ending.js）指定的鏡頭：{ pos, tgt }
   const P = OFF.portrait, st = OFF.state;
   if (st === 'walk') {
     const m = OFF.me ? OFF.me.root.position : SEAT_STAND;
@@ -1042,8 +949,8 @@ function camWant() {
   } else if (st === 'pet' && OFF.petCat) {
     // 蹲在貓面前：鏡頭壓到貓的高度，像你蹲著跟牠對看
     const c = OFF.petCat.c.root.position, d = OFF.petDir;
-    _camP.set(c.x + d.x * 1.55, 0.78, c.z + d.z * 1.55);
-    _camT.set(c.x, 0.33, c.z);
+    _camP.set(c.x + d.x * petDistance, 0.61, c.z + d.z * petDistance);
+    _camT.set(c.x + d.x * 0.05, 0.29, c.z + d.z * 0.05);
   } else if (st === 'soul') {
     // 湊到靈魂面前，頭頂留位置放歌詞
     const H = SOUL_HOVER;
@@ -1071,13 +978,37 @@ function applyOrbit(v) {
     v.tgt.z + r * Math.sin(phi) * Math.cos(theta));
   return v;
 }
+const cameraRoom = new THREE.Box3(), insideTarget = new THREE.Vector3(), cameraOffset = new THREE.Vector3();
 function cameraTick(dt) {
-  const v = applyOrbit(camWant()), k = OFF.camInit ? 1 - Math.exp(-dt * (OFF.camSpeed ?? 3.2)) : 1;
+  const v = camWant();
+  if (!OFF.camShot) applyOrbit(v);
+  const k = OFF.camInit ? 1 - Math.exp(-dt * (OFF.camSpeed ?? 3.2)) : 1;
   OFF.camInit = true;
-  ocam.position.lerp(v.pos, k); OFF.look.lerp(v.tgt, k); ocam.lookAt(OFF.look);
-  // 坐著是第一人稱，視野放寬才看得到螢幕、鍵盤和手
   const fovWant = OFF.camFov ?? (OFF.state === 'seated' ? (OFF.portrait ? 80 : 70) : (OFF.portrait ? 56 : 40));
   if (Math.abs(ocam.fov - fovWant) > 0.05) { ocam.fov += (fovWant - ocam.fov) * k; ocam.updateProjectionMatrix(); }
+
+  // 留出近裁切面四角的空間，橫向寬螢幕轉到牆邊時也不會看穿牆面。
+  // 結局用 OFF.camShot 指定的鏡頭（例如飛出窗外看城市花園）不受這個限制。
+  const free = !!OFF.camShot;
+  const halfHeight = ocam.near * Math.tan(THREE.MathUtils.degToRad(ocam.fov / 2));
+  const margin = Math.hypot(ocam.near, halfHeight, halfHeight * ocam.aspect) + 0.07;
+  cameraRoom.min.set(-OW / 2 + margin, margin, OBACK + margin);
+  cameraRoom.max.set(OW / 2 - margin, OH - margin, OFRONT - margin);
+  if (!free && !cameraRoom.containsPoint(v.pos)) {
+    cameraRoom.clampPoint(v.tgt, insideTarget);
+    cameraOffset.subVectors(v.pos, insideTarget);
+    let fraction = 1;
+    for (const axis of ['x', 'y', 'z']) {
+      const delta = cameraOffset[axis];
+      if (!delta) continue;
+      const wall = delta > 0 ? cameraRoom.max[axis] : cameraRoom.min[axis];
+      fraction = Math.min(fraction, (wall - insideTarget[axis]) / delta);
+    }
+    v.pos.copy(insideTarget).addScaledVector(cameraOffset, fraction);
+  }
+  ocam.position.lerp(v.pos, k);
+  if (!free) ocam.position.clamp(cameraRoom.min, cameraRoom.max);
+  OFF.look.lerp(v.tgt, k); ocam.lookAt(OFF.look);
   // 鏡頭貼近自己時把頭藏起來，只留伸向鍵盤的手
   if (OFF.me) {
     OFF.me.head.getWorldPosition(_headW);

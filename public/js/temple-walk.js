@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { show, q } from './ui.js';
 import { camera, controls } from './core.js';
 import { SPOT_BLOCKS, spotsTick } from './temple-spots.js';
+import { dpad, showDpad } from './dpad.js';
 
 const HOME = new THREE.Vector3(0.2, 0, 3.6);                 // 小和尚的出生點（characters.js 的 buildMonk）
 const AREA = { x0: -6.6, x1: 7.2, z0: -1.2, z1: 4.8 };        // 大殿前半部：不會走進佛桌和跪拜的人，也不會貼到鏡頭前
@@ -73,6 +74,7 @@ function walkTick(t, c, canFollow = true) {
   const dt = Math.min(0.05, t - (walk.last || t)); walk.last = t;
   const roaming = show.mode === 'roam';
   hint.hidden = !roaming;
+  showDpad(roaming, 'temple');   // 自由探索時才給手機方向鍵
   const pos = c.root.position;
   let moving = false;
   const running = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight');
@@ -95,6 +97,10 @@ function walkTick(t, c, canFollow = true) {
     // 鍵盤：方向跟著鏡頭，「上」就是往畫面裡面走
     let kx = 0, kz = 0;
     for (const k of keysDown) if (KEY_DIR[k]) { kx += KEY_DIR[k][0]; kz += KEY_DIR[k][1]; }
+    if (dpad.up) kz += 1;
+    if (dpad.down) kz -= 1;
+    if (dpad.left) kx -= 1;
+    if (dpad.right) kx += 1;
     if (kx || kz) {
       camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize();
       camRight.set(-camFwd.z, 0, camFwd.x);
