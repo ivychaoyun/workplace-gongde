@@ -435,11 +435,6 @@ function buildMovers() {
   addTie(boss, '#c0392b'); officeScene.add(boss.root);
   holdInHand(boss, 1, cupMesh('#f4f2ec', 0.12, 0.05));
   P.push({ c: boss, lines: LINES.boss, kind: 'walk', path: [[-0.9, -4.95], [3.0, -4.95]], speed: 0.55, d: 2, pause: 1.6, holding: 1 });
-  // 飲水機旁喝水的同事
-  const dr = chibi({ skin: '#f6d6be', top: '#c9b5d9', pants: '#5a4d6a', hair: '#3a2a24', bun: true, eyes: 'open' });
-  dr.root.position.set(-1.9, 0, -5.4); dr.root.rotation.y = 0.35; officeScene.add(dr.root);
-  holdInHand(dr, 1, cupMesh('#ffffff', 0.1, 0.04));
-  P.push({ c: dr, kind: 'drink', ph: 0, lines: LINES.drink });
 }
 
 function buildOffice() {
@@ -541,11 +536,6 @@ function officeTick(t) {
         c.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 4));
       }
       poseCat(p, t, dt, mv);
-    } else if (p.kind === 'drink') {
-      const cyc = (t + p.ph) % 5, up = cyc > 3 && cyc < 4.6 ? Math.sin((cyc - 3) / 1.6 * Math.PI) : 0;
-      c.arms[1].rotation.set(-1.0 - up * 1.3, 0, -0.35 * (1 - up) - up * 0.55);
-      c.arms[0].rotation.set(0.05, 0, 0.12);
-      c.head.rotation.set(-up * 0.35 + bounce * 0.15, 0, 0);
     }
     if (!p.me) peerLook(p, dt);
   }
@@ -567,7 +557,6 @@ const LINES = {
   ],
   boss: ['這個明天早上要', '我只是有個小想法', '大家辛苦了，再加個班', '這週末應該有空吧？'],
   walker: ['借過借過，要交報告', '老闆在找你喔', '影印機又壞了'],
-  drink: ['喝水是唯一的休息', '再一杯就回座位', '你也來摸魚？'],
 };
 
 /* ---------- 辦公室：走路地圖（格子＋A*） ---------- */
@@ -582,7 +571,7 @@ function buildNav() {
     boxes.push(s < 0 ? [-1.36, -1.24, MZ - 1.2, MZ + 0.85] : [1.24, 1.36, MZ - 1.2, MZ + 0.85]); // 你的隔間側板
   }
   boxes.push([-1.36, 1.36, MZ - 1.15, MZ - 1.0], [-0.8, 0.8, MZ - 1.05, MZ - 0.15]);   // 你的隔板、桌子
-  boxes.push([-2.2, -1.6, -6.6, -5.1]);                                      // 飲水機＋喝水的人
+  boxes.push([-2.2, -1.6, -6.6, -5.75]);                                     // 飲水機
   boxes.push([-4.3, -2.35, -6.6, -5.85], [1.5, 4.3, -6.6, -5.8]);            // 書櫃、檔案櫃
   boxes.push([-3.95, -1.15, 6.25, 8.95], [2.15, 4.2, 6.45, 7.6]);           // 會議桌（含椅子）、影印機＋等影印的人
   for (const [x, z] of [[-3.75, -4.9], [3.75, -4.9], [-3.6, 5.2], [3.6, 5.3]]) boxes.push([x - 0.32, x + 0.32, z - 0.32, z + 0.32]);
@@ -646,13 +635,14 @@ function findPath(fx, fz, tx, tz) {
 }
 
 /* 出竅時把辦公室壓暗，只留頭頂那道光（k：0 正常，1 全暗） */
-let _dimNow = 0;
+let _dimNow = 0, _dimRestored = true;
 const _bgLit = new THREE.Color('#dfe7dc'), _bgDark = new THREE.Color('#10151c');
 function setOfficeDim(k, dt) {
   const L = OFF.lights; if (!L) return;
   _dimNow += (k - _dimNow) * Math.min(1, (dt || 0.016) * 3.2);
+  // 已經回到正常亮度就不用每格重設；但要先把燈光確實調回來一次（結局回到辦公室時才不會還是暗的、聚光燈還亮著）
+  if (k === 0 && _dimNow < 0.002) { if (_dimRestored) return; _dimNow = 0; _dimRestored = true; } else _dimRestored = false;
   const d = _dimNow;
-  if (d < 0.002 && k === 0) return;
   L.hemi.intensity = L.base.hemi * (1 - 0.92 * d);
   L.sun.intensity = L.base.sun * (1 - 0.95 * d);
   L.winLight.intensity = L.base.win * (1 - 0.95 * d);
@@ -998,11 +988,13 @@ function cameraTick(dt) {
   if (Math.abs(ocam.fov - fovWant) > 0.05) { ocam.fov += (fovWant - ocam.fov) * k; ocam.updateProjectionMatrix(); }
 
   // 留出近裁切面四角的空間，橫向寬螢幕轉到牆邊時也不會看穿牆面。
+  // 結局用 OFF.camShot 指定的鏡頭（例如飛出窗外看城市花園）不受這個限制。
+  const free = !!OFF.camShot;
   const halfHeight = ocam.near * Math.tan(THREE.MathUtils.degToRad(ocam.fov / 2));
   const margin = Math.hypot(ocam.near, halfHeight, halfHeight * ocam.aspect) + 0.07;
   cameraRoom.min.set(-OW / 2 + margin, margin, OBACK + margin);
   cameraRoom.max.set(OW / 2 - margin, OH - margin, OFRONT - margin);
-  if (!cameraRoom.containsPoint(v.pos)) {
+  if (!free && !cameraRoom.containsPoint(v.pos)) {
     cameraRoom.clampPoint(v.tgt, insideTarget);
     cameraOffset.subVectors(v.pos, insideTarget);
     let fraction = 1;
@@ -1014,7 +1006,8 @@ function cameraTick(dt) {
     }
     v.pos.copy(insideTarget).addScaledVector(cameraOffset, fraction);
   }
-  ocam.position.lerp(v.pos, k).clamp(cameraRoom.min, cameraRoom.max);
+  ocam.position.lerp(v.pos, k);
+  if (!free) ocam.position.clamp(cameraRoom.min, cameraRoom.max);
   OFF.look.lerp(v.tgt, k); ocam.lookAt(OFF.look);
   // 鏡頭貼近自己時把頭藏起來，只留伸向鍵盤的手
   if (OFF.me) {

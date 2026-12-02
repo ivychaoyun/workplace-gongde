@@ -58,6 +58,11 @@
     <span class="now" id="now">還沒播放</span>
   </div>
   <section class="sutra">
+    <h2>🏯 大殿環境音（第三幕）</h2>
+    <p class="note">在寺廟裡會自動出現、離開寺廟自動消失：低低的空間嗡聲、門外的風、遠處的大鐘和磬，偶爾有香客敲木魚。唸心經時會自動壓小聲。這裡按下去模擬「人在大殿裡走動」，大鐘、磬、木魚是隨機出現的，要聽一兩分鐘。</p>
+    <div class="row"><button type="button" id="ambBtn">▶ 模擬在大殿裡</button></div>
+  </section>
+  <section class="sutra">
     <h2>📜 心經配樂（第三幕・安淇的卷軸）</h2>
     <p class="note">五種輕柔的風格，網站裡每次隨機挑一種。前奏兩小節後開始唸，每句兩小節、在第 1 拍開口，每句開頭一聲木魚；卷軸跟著音樂亮。「下一句」會在下一個小節進來，不會打亂節奏。</p>
     <div class="row" id="sutraStyles" style="margin-bottom:10px"></div>
@@ -78,6 +83,7 @@
 </main>
 <script type="module">
   import { BEATS, SUTRA_STYLES, audio, ensureAudio, pickBeat, startBeat, startSutra, stopBeat, stopSutra, sutraNext } from '../js/audio.js';
+  import { show } from '../js/ui.js';
 
   const NAMES = { guess: '猜主管想法', revise: '反覆改稿', rush: '臨時加單', firefight: '救火接手', leave: '休假被找', other: '其他鳥事' };
   const grid = document.getElementById('grid'), now = document.getElementById('now'), code = document.getElementById('code');
@@ -109,6 +115,12 @@
 
   document.getElementById('stop').onclick = () => {
     stopBeat(); buttons.forEach(b => b.classList.remove('on')); now.textContent = '已停止';
+  };
+  document.getElementById('ambBtn').onclick = (e) => {
+    ensureAudio();
+    const on = show.mode !== 'roam';
+    show.mode = on ? 'roam' : 'idle';
+    e.target.textContent = on ? '■ 離開大殿' : '▶ 模擬在大殿裡';
   };
   window.__beatbox = { audio }; // 給自動測試用
 
