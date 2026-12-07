@@ -401,6 +401,81 @@ function stopSutra(final = true) {
   Object.assign(sutra, { on: false, bus: null, fx: null, onLine: null, onEnd: null });
 }
 
+/* ---------- 大殿環境音（第三幕，原創合成） ----------
+   在寺廟裡（show.mode 是 land／roam／sit／knock／spot／complete）自動淡入，離開寺廟自動淡出，
+   別的檔案不用呼叫任何東西。室內的大殿：低低的空間嗡聲、門外隱約的風、遠處的大鐘和磬、
+   偶爾有香客敲幾下木魚（自己在敲木魚時不放，免得混在一起）。唸心經時自動壓小聲。
+   要關掉：setAmbience(false)。 */
+const AMB_MODES = new Set(['land', 'roam', 'sit', 'knock', 'spot', 'complete']);
+const amb = { on: true, bus: null, level: 0, next: {} };
+function ambStart() {
+  const { ctx } = audio, t = ctx.currentTime;
+  const bus = amb.bus = ctx.createGain(); bus.gain.value = 0.0001;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+  bus.connect(lp).connect(audio.out);
+  // 空間嗡聲：很低的兩個音＋悶悶的底噪，慢慢起伏
+  const hum = ctx.createGain(); hum.gain.value = 0.012; hum.connect(bus);
+  for (const f of [55, 82.4]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(hum); o.start(t); }
+  const room = ctx.createBufferSource(), rlp = ctx.createBiquadFilter(), rg = ctx.createGain();
+  room.buffer = audio.noise; room.loop = true; rlp.type = 'lowpass'; rlp.frequency.value = 320; rg.gain.value = 0.05;
+  room.connect(rlp).connect(rg).connect(bus); room.start(t);
+  // 門外的風：一段帶通的噪音，用很慢的振盪讓它忽大忽小
+  const wind = ctx.createBufferSource(), wbp = ctx.createBiquadFilter(), wg = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+  wind.buffer = audio.noise; wind.loop = true; wind.playbackRate.value = 0.7;
+  wbp.type = 'bandpass'; wbp.frequency.value = 520; wbp.Q.value = 0.7; wg.gain.value = 0.012;
+  lfo.frequency.value = 0.07; lg.gain.value = 0.01; lfo.connect(lg).connect(wg.gain);
+  wind.connect(wbp).connect(wg).connect(bus); wind.start(t); lfo.start(t);
+  const now = performance.now();
+  amb.next = { bell: now + 4000, chime: now + 11000, fish: now + 18000 };
+}
+// 遠處的大鐘：低沉、不和諧的泛音，尾巴很長
+function farBell(t) {
+  for (const [r, a] of [[1, 0.05], [2.01, 0.02], [2.76, 0.012], [5.4, 0.005]]) {
+    const { ctx } = audio, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 98 * r; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 7); o.connect(g).connect(amb.bus); o.start(t); o.stop(t + 7.1);
+  }
+}
+// 遠處的磬：比自己敲的小聲、悶一點
+function farChime(t) {
+  for (const [f, a] of [[528, 0.03], [1452, 0.01]]) {
+    const { ctx } = audio, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 4); o.connect(g).connect(amb.bus); o.start(t); o.stop(t + 4.1);
+  }
+}
+// 香客敲木魚：慢慢的 4～7 下
+function farFish(t) {
+  const n = 4 + Math.floor(Math.random() * 4), gap = 0.55 + Math.random() * 0.2;
+  for (let k = 0; k < n; k++) {
+    const { ctx } = audio, o = ctx.createOscillator(), g = ctx.createGain(), tt = t + k * gap;
+    o.type = 'triangle'; o.frequency.setValueAtTime(620, tt); o.frequency.exponentialRampToValueAtTime(480, tt + 0.08);
+    g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.05, tt + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.12);
+    o.connect(g).connect(amb.bus); o.start(tt); o.stop(tt + 0.15);
+  }
+}
+function ambTick() {
+  if (!audio.ctx || !audio.noise) return;
+  const inTemple = amb.on && AMB_MODES.has(show.mode);
+  if (inTemple && !amb.bus) ambStart();
+  if (!amb.bus) return;
+  // 目標音量：在寺廟 1，唸心經時壓到 0.35，離開寺廟 0
+  const target = !inTemple ? 0 : sutra.on ? 0.35 : 1;
+  if (Math.abs(target - amb.level) > 0.01) {
+    const t = audio.ctx.currentTime;
+    amb.bus.gain.cancelScheduledValues(t); amb.bus.gain.setValueAtTime(Math.max(amb.bus.gain.value, 0.0001), t);
+    amb.bus.gain.exponentialRampToValueAtTime(Math.max(target, 0.0001), t + (target > amb.level ? 3 : 1.5));
+    amb.level = target;
+  }
+  if (!inTemple) return;
+  const now = performance.now(), t = audio.ctx.currentTime + 0.05, nx = amb.next;
+  if (now > nx.bell) { farBell(t); nx.bell = now + 25000 + Math.random() * 20000; }
+  if (now > nx.chime) { farChime(t); nx.chime = now + 18000 + Math.random() * 15000; }
+  if (now > nx.fish) { if (show.mode !== 'knock' && !sutra.on) farFish(t); nx.fish = now + 22000 + Math.random() * 20000; }
+}
+setInterval(ambTick, 400);
+function setAmbience(on) { amb.on = !!on; ambTick(); }
+
 const voiceBtn = document.getElementById('voice');
 function drawVoiceBtn() { voiceBtn.classList.toggle('off', !voice.on); voiceBtn.setAttribute('aria-label', voice.on ? '人聲 開' : '人聲 關'); }
 voiceBtn.addEventListener('click', () => {
@@ -410,4 +485,4 @@ voiceBtn.addEventListener('click', () => {
 });
 drawVoiceBtn();
 
-export { BEATS, SPB, singLead, WAITING_BEAT, audio, beatPos, bowl, ensureAudio, noise, pickBeat, sing, startBeat, SUTRA_STYLES, startSutra, stopBeat, stopSutra, sutraNext, synth, tone, voice, woodfish };
+export { BEATS, SPB, singLead, WAITING_BEAT, audio, beatPos, bowl, ensureAudio, noise, pickBeat, sing, startBeat, SUTRA_STYLES, setAmbience, startSutra, stopBeat, stopSutra, sutraNext, synth, tone, voice, woodfish };
