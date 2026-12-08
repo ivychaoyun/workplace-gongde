@@ -11,7 +11,7 @@ import { OFF, hideKtv, ktvOpen, ktvTick, ocam, office, placeKtv, soulExit, soulT
 import { walkTick, walkTo } from './temple-walk.js';
 import { FISH_KNEEL, SPOTS, buildSpots, hideCaption, markDone, practiceDone, setFishMarker, setSpotHandler, showCaption, showPractice } from './temple-spots.js';
 import { closePractice, getLastLot, openLot, openSit, openSutra } from './temple-practice.js';
-import { closeDonate, goldenLight, openDonate, supportSummary } from './temple-donate.js';
+import { closeDonate, goldenLight, openDonate } from './temple-donate.js';
 
 /* ---------- 動畫 ---------- */
 const ease = x => x * x * (3 - 2 * x);
@@ -395,7 +395,6 @@ function drawReceipt() {
     text(practiceDone().join('・') || '先來走走，也算數', 24);
     const lot = getLastLot();
     if (lot) { y += 8; text('籤詩', 20, { weight: 700, color: '#6b5546' }); text(lot.lines[0], 24); }
-    y += 8; text('迴向', 20, { weight: 700, color: '#6b5546' }); text(supportSummary(), 24);
     y += 8; dash();
     row('本次功德', `+${show.knocked}`, 32, 900);
     row('累積功德', String(merit), 24, 700);
